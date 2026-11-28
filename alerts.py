@@ -106,7 +106,7 @@ def main():
             json.dump(sorted(seen)[-5000:], open(SEEN, "w"))
             write_status("live", f"Scanned {len(items)} filings · {n} alerts", n)
         except Exception as e:
-            print("fetch failed:", e); write_status("error", f"Fetch failed: {str(e)[:50]}")
+            print("fetch failed:", e); write_status("error", f"Fetch failed: {str(e)[:120]}")
         if "--loop" not in sys.argv: break
         time.sleep(POLL_SECONDS)
 

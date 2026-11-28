@@ -20,4 +20,4 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       - run: |
           git config user.name bot; git config user.email bot@users.noreply.github.com
-          git add seen.json status.json; git diff --cached --quiet || (git commit -m "seen" && git push)
+          for f in seen.json status.json; do [ -f $f ] && git add $f; done; git diff --cached --quiet || (git commit -m "seen" && git pull --rebase -q && git push)
