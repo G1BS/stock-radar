@@ -9,3 +9,5 @@ Offline test: `python alerts.py --file sample.json`
 Live viewer: enable GitHub Pages (Settings -> Pages -> main branch, root). Open https://<username>.github.io/<repo>/status.html on phone or PC. It reads status.json, written by alerts.py.
 
 Telegram test: python alerts.py --file sample.json  (sends 2 sample alerts to your Telegram)
+
+Sources: BSE announcements (main), BSE insider trading / board meetings / corporate actions (alerts only for stocks in watchlist.txt), SEBI. Edit SOURCES in alerts.py.

@@ -35,14 +35,23 @@ def fetch_bse(pages=3):
         out += rows
     return out
 
-RSS_URLS = ["https://www.bseindia.com/data/xml/announcements.xml",
-            "https://beta.bseindia.com/data/xml/announcements.xml"]
+# (name, urls, only_for_watchlist). The first one is the main source.
+# Feed links below the first are from a public feed directory / unverified. A wrong link shows as FAILED in the viewer.
+SOURCES = [
+    ("BSE Announcements", ["https://www.bseindia.com/data/xml/announcements.xml",
+                           "https://beta.bseindia.com/data/xml/announcements.xml"], False),
+    ("BSE Insider Trading", ["https://www.bseindia.com/Data/XML/InsiderTradingFeed.aspx"], True),
+    ("BSE Board Meetings", ["https://beta.bseindia.com/Data/XML/BoardMeetingsFeed.xml"], True),
+    ("BSE Corporate Actions", ["https://www.bseindia.com/data/XML/CorpActionFeed.aspx"], True),
+    ("SEBI", ["https://www.sebi.gov.in/sebirss.xml"], False),
+]
 
-def fetch_rss():                                   # main source: BSE RSS feed
-    last = None
-    for u in RSS_URLS:
+def fetch_rss(name, urls, wl_only):
+    last, pre = None, "" if name == SOURCES[0][0] else name + "|"
+    for u in urls:
         try:
-            with urllib.request.urlopen(urllib.request.Request(u, headers=HDR), timeout=30) as r:
+            hdr = HDR if "bseindia" in u else {"User-Agent": HDR["User-Agent"]}
+            with urllib.request.urlopen(urllib.request.Request(u, headers=hdr), timeout=30) as r:
                 root = ET.fromstring(r.read())
             out = []
             for it in root.iter("item"):
@@ -50,19 +59,31 @@ def fetch_rss():                                   # main source: BSE RSS feed
                 title, link = g("title"), g("link")
                 desc = re.sub(r"<[^>]+>", " ", g("description"))
                 code = re.search(r"\b\d{6}\b", title)
-                out.append({"NEWSID": g("guid") or link or hashlib.md5((title + g("pubDate")).encode()).hexdigest(),
+                out.append({"NEWSID": pre + (g("guid") or link or hashlib.md5((title + g("pubDate")).encode()).hexdigest()),
                             "SCRIP_CD": code.group(0) if code else "", "SLONGNAME": title.split(" - ")[0],
-                            "HEADLINE": title, "NEWSSUB": desc, "NEWS_DT": g("pubDate"), "LINK": link})
+                            "HEADLINE": title, "NEWSSUB": desc, "NEWS_DT": g("pubDate"), "LINK": link,
+                            "SRC": name, "WL_ONLY": wl_only})
             if out: return out
-            last = RuntimeError("empty RSS feed")
+            last = RuntimeError("empty feed")
         except Exception as e:
             last = e
     raise last
 
-def fetch_items():                                 # RSS first, old BSE API as backup
-    try: return fetch_rss(), "BSE RSS"
-    except Exception as e: print("RSS failed, trying backup:", e)
-    return fetch_bse(), "BSE API (backup)"
+def fetch_items():                                 # all sources; one failing does not stop the others
+    items, info = [], {}
+    for name, urls, wl in SOURCES:
+        try:
+            got = fetch_rss(name, urls, wl); items += got; info[name] = {"ok": True, "n": len(got)}
+        except Exception as e:
+            info[name] = {"ok": False, "err": str(e)[:70]}
+    if not info[SOURCES[0][0]]["ok"]:              # main source failed -> old BSE API as backup
+        try:
+            got = fetch_bse(); items += got; info["BSE API (backup)"] = {"ok": True, "n": len(got)}
+        except Exception as e:
+            info["BSE API (backup)"] = {"ok": False, "err": str(e)[:70]}
+    if not any(v["ok"] for v in info.values()):
+        raise RuntimeError("all sources failed: " + "; ".join(f"{k}: {v['err']}" for k, v in info.items())[:100])
+    return items, info
 
 def watchlist():
     if not os.path.exists("watchlist.txt"): return []
@@ -76,6 +97,7 @@ def match(item, wl):
     text = f"{item.get('HEADLINE','')} {item.get('NEWSSUB','')}".lower()
     hits = [(k, *KEYWORDS[k]) for k in KEYWORDS if k in text]
     if not hits: return None
+    if item.get("WL_ONLY") and not in_watchlist(item, wl): return None
     tier = min(h[1] for h in hits)
     if tier == 2 and not in_watchlist(item, wl): return None
     if tier == 1 and wl and not in_watchlist(item, wl): return None
@@ -103,7 +125,7 @@ def fmt(item, tier, tone, kws):
             f"\nhttps://www.bseindia.com/xml-data/corpfiling/AttachLive/{att}" if att else "")
     text = f"{item.get('HEADLINE','')} {item.get('NEWSSUB','')}".strip()
     return (f"{ICON[tone]} TIER {tier} | {item.get('SLONGNAME')} ({item.get('SCRIP_CD')})\n"
-            f"Keywords: {', '.join(kws)}\n{text[:400]}\n{item.get('NEWS_DT','')}{link}"
+            f"Keywords: {', '.join(kws)} · {item.get('SRC', 'BSE')}\n{text[:400]}\n{item.get('NEWS_DT','')}{link}"
             f"{llm_note(text)}")
 
 def send(msg):
@@ -114,16 +136,19 @@ def send(msg):
     urllib.request.urlopen(f"https://api.telegram.org/bot{tok}/sendMessage", data, timeout=30)
 
 def cycle(items, seen, silent=False):
-    wl, n = watchlist(), 0
+    wl, n, fresh = watchlist(), 0, set()
     for it in items:
+        src = it.get("SRC", "")
+        if src and f"boot:{src}" not in seen: fresh.add(src)      # first time seeing a source: stay silent
         nid = str(it.get("NEWSID"))
         if nid in seen: continue
         seen.add(nid)
-        m = None if silent else match(it, wl)
+        m = None if (silent or src in fresh) else match(it, wl)
         if m:
             send(fmt(it, *m)); n += 1
             EVENTS.append({"t": datetime.now().astimezone().isoformat(timespec="seconds"),
                            "text": f"{ICON[m[1]]} {it.get('SLONGNAME')}: {', '.join(m[2][:2])}"})
+    seen.update(f"boot:{x}" for x in fresh)
     return n
 
 def main():
@@ -134,10 +159,10 @@ def main():
     seen = set(json.load(open(SEEN))) if not first else set()
     while True:
         try:
-            items, src = fetch_items(); n = cycle(items, seen, silent=first); first = False
+            items, info = fetch_items(); n = cycle(items, seen, silent=first); first = False
             json.dump(sorted(seen)[-5000:], open(SEEN, "w"))
-            write_status("live", f"Scanned {len(items)} filings · {n} alerts", n, src)
-            print(f"{datetime.now():%H:%M:%S} checked {len(items)} filings via {src} · {n} alerts")
+            write_status("live", f"Scanned {len(items)} items · {n} alerts", n, info)
+            print(f"{datetime.now():%H:%M:%S} checked {len(items)} items | " + ", ".join(f"{k}: {v['n'] if v['ok'] else 'FAILED'}" for k, v in info.items()) + f" | {n} alerts")
         except Exception as e:
             print("fetch failed:", e); write_status("error", f"Fetch failed: {str(e)[:120]}")
         if "--loop" not in sys.argv: break
