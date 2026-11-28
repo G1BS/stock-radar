@@ -1,7 +1,8 @@
 """BSE announcements -> keyword match -> instant Telegram alert.
 Run once:  python alerts.py        Run forever: python alerts.py --loop
 Offline test: python alerts.py --file sample.json   (no network, no state saved)"""
-import json, os, sys, time, urllib.request, urllib.parse
+import json, os, re, sys, time, hashlib, urllib.request, urllib.parse
+import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
 from config import KEYWORDS, POLL_SECONDS
 
@@ -12,12 +13,12 @@ HDR = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.
 ICON = {"+": "🟢", "-": "🔴", "?": "🟡"}
 EVENTS = []
 
-def write_status(state, activity, alerts=0):          # feeds status.html
+def write_status(state, activity, alerts=0, source=""):          # feeds status.html
     try: old = json.load(open("status.json"))
     except Exception: old = {}
     ev = old.get("events", []) + EVENTS; EVENTS.clear()
     now = datetime.now().astimezone().isoformat(timespec="seconds")
-    json.dump({"updated": now, "state": state, "activity": activity, "polls": old.get("polls", 0) + 1,
+    json.dump({"updated": now, "state": state, "activity": activity, "source": source, "polls": old.get("polls", 0) + 1,
                "alerts": old.get("alerts", 0) + alerts, "llm": bool(os.getenv("ANTHROPIC_API_KEY")),
                "events": ev[-30:]}, open("status.json", "w"))
 
@@ -33,6 +34,35 @@ def fetch_bse(pages=3):
         if not rows: break
         out += rows
     return out
+
+RSS_URLS = ["https://www.bseindia.com/data/xml/announcements.xml",
+            "https://beta.bseindia.com/data/xml/announcements.xml"]
+
+def fetch_rss():                                   # main source: BSE RSS feed
+    last = None
+    for u in RSS_URLS:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(u, headers=HDR), timeout=30) as r:
+                root = ET.fromstring(r.read())
+            out = []
+            for it in root.iter("item"):
+                g = lambda k: (it.findtext(k) or "").strip()
+                title, link = g("title"), g("link")
+                desc = re.sub(r"<[^>]+>", " ", g("description"))
+                code = re.search(r"\b\d{6}\b", title)
+                out.append({"NEWSID": g("guid") or link or hashlib.md5((title + g("pubDate")).encode()).hexdigest(),
+                            "SCRIP_CD": code.group(0) if code else "", "SLONGNAME": title.split(" - ")[0],
+                            "HEADLINE": title, "NEWSSUB": desc, "NEWS_DT": g("pubDate"), "LINK": link})
+            if out: return out
+            last = RuntimeError("empty RSS feed")
+        except Exception as e:
+            last = e
+    raise last
+
+def fetch_items():                                 # RSS first, old BSE API as backup
+    try: return fetch_rss(), "BSE RSS"
+    except Exception as e: print("RSS failed, trying backup:", e)
+    return fetch_bse(), "BSE API (backup)"
 
 def watchlist():
     if not os.path.exists("watchlist.txt"): return []
@@ -69,7 +99,8 @@ def llm_note(text):
 
 def fmt(item, tier, tone, kws):
     att = item.get("ATTACHMENTNAME")
-    link = f"\nhttps://www.bseindia.com/xml-data/corpfiling/AttachLive/{att}" if att else ""
+    link = (f"\n{item['LINK']}" if item.get("LINK") else
+            f"\nhttps://www.bseindia.com/xml-data/corpfiling/AttachLive/{att}" if att else "")
     text = f"{item.get('HEADLINE','')} {item.get('NEWSSUB','')}".strip()
     return (f"{ICON[tone]} TIER {tier} | {item.get('SLONGNAME')} ({item.get('SCRIP_CD')})\n"
             f"Keywords: {', '.join(kws)}\n{text[:400]}\n{item.get('NEWS_DT','')}{link}"
@@ -103,9 +134,10 @@ def main():
     seen = set(json.load(open(SEEN))) if not first else set()
     while True:
         try:
-            items = fetch_bse(); n = cycle(items, seen, silent=first); first = False
+            items, src = fetch_items(); n = cycle(items, seen, silent=first); first = False
             json.dump(sorted(seen)[-5000:], open(SEEN, "w"))
-            write_status("live", f"Scanned {len(items)} filings · {n} alerts", n)
+            write_status("live", f"Scanned {len(items)} filings · {n} alerts", n, src)
+            print(f"{datetime.now():%H:%M:%S} checked {len(items)} filings via {src} · {n} alerts")
         except Exception as e:
             print("fetch failed:", e); write_status("error", f"Fetch failed: {str(e)[:120]}")
         if "--loop" not in sys.argv: break

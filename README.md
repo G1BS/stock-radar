@@ -7,3 +7,5 @@ Always-on (true real time): `python alerts.py --loop` on a laptop/VPS in India.
 Offline test: `python alerts.py --file sample.json`
 
 Live viewer: enable GitHub Pages (Settings -> Pages -> main branch, root). Open https://<username>.github.io/<repo>/status.html on phone or PC. It reads status.json, written by alerts.py.
+
+Telegram test: python alerts.py --file sample.json  (sends 2 sample alerts to your Telegram)

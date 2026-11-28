@@ -44,12 +44,12 @@ li time{color:var(--mut);font:12px ui-monospace,Menlo,monospace;flex:none}
 const $=s=>document.querySelector(s);let S=null,demo=false;
 const esc=t=>String(t??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function demoData(){const n=Date.now(),t=m=>new Date(n-m*6e4).toISOString();
- return {updated:new Date(n).toISOString(),polls:412,alerts:9,state:"live",activity:"Scanned 118 filings · 1 alert",llm:true,
+ return {updated:new Date(n).toISOString(),polls:412,alerts:9,state:"live",activity:"Scanned 118 filings · 1 alert",llm:true,source:"BSE RSS (demo)",
  events:[{t:t(2),text:"🔴 Sample Pharma Ltd: auditor resign"},{t:t(14),text:"🟢 Demo Engineering Ltd: receipt of order"},{t:t(55),text:"🟡 Test Foods Ltd: dividend"}]}}
 async function load(){try{const r=await fetch("status.json?"+Date.now(),{cache:"no-store"});if(!r.ok)throw 0;S=await r.json();demo=false}catch(e){S=demoData();demo=true}draw()}
 function agents(){const age=(Date.now()-new Date(S.updated))/1000,
  st=S.state==="error"?"bad":age>1500?"warn":"ok";
- return [{n:"BSE Watcher",r:"Polls new announcements",st,a:S.state==="error"?S.activity:age>1500?"No update for "+Math.round(age/60)+" min":S.activity,m:S.polls+" polls"},
+ return [{n:"BSE Watcher",r:"Source: "+(S.source||"unknown"),st,a:S.state==="error"?S.activity:age>1500?"No update for "+Math.round(age/60)+" min":S.activity,m:S.polls+" polls"},
  {n:"Keyword Matcher",r:"Tier 1 and tier 2 rules",st:st==="bad"?"warn":"ok",a:"Matches filings to keywords",m:S.alerts+" alerts"},
  {n:"LLM Reader",r:"One-line direction",st:S.llm?"ok":"off",a:S.llm?"Reads tier-1 alerts":"Off · no API key",m:""},
  {n:"Telegram Sender",r:"Instant push",st:"ok",a:"Sends on each match",m:S.alerts+" sent"},
