@@ -1,7 +1,7 @@
 name: alerts
 on:
   schedule:
-    - cron: "*/10 3-11 * * 1-5"   # every 10 min, ~8:30-17:30 IST, Mon-Fri
+    - cron: "*/10 * * * *"          # every 10 min, all day, all days
   workflow_dispatch:
 permissions:
   contents: write
