@@ -1,1 +1,1 @@
-{"updated": "2026-11-28T18:30:58+00:00", "state": "error", "activity": "Fetch failed: HTTP Error 403: Forbidden", "polls": 2, "alerts": 0, "llm": false, "events": []}
+{"updated": "2026-11-28T19:56:04+00:00", "state": "live", "activity": "Scanned 70 filings \u00b7 0 alerts", "source": "BSE RSS", "polls": 3, "alerts": 0, "llm": false, "events": []}
