@@ -1,0 +1,1 @@
+# one BSE scrip code or company name per line. Empty = tier-1 alerts for ALL stocks, no tier-2.

@@ -1,0 +1,71 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Live radar viewer</title>
+<style>
+:root{--bg:#f4f6f4;--card:#fff;--line:#c4ccc7;--tx:#0e1a14;--mut:#5d6b63;--ok:#1f9d55;--warn:#d98a1c;--bad:#d64545;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#050a07;--card:#0b130e;--line:#24382c;--tx:#e8f0ea;--mut:#8a9a90}}
+:root[data-theme="dark"]{--bg:#050a07;--card:#0b130e;--line:#24382c;--tx:#e8f0ea;--mut:#8a9a90}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--tx);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:16px}
+header{display:flex;flex-wrap:wrap;gap:8px 14px;justify-content:space-between;align-items:center;margin-bottom:14px}
+h1{font:600 26px Georgia,serif;margin:0 10px 0 0;display:inline}
+.pill{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:12px;color:var(--mut)}
+.pill.demo{color:var(--warn);border-color:var(--warn)}
+#sum{font:600 12px ui-monospace,Menlo,monospace}
+#stage{position:relative;border:1px solid var(--line);border-radius:18px;padding:14px}
+#stage.wide{height:min(560px,72vh);padding:0}
+#stage.narrow{display:flex;flex-direction:column;gap:10px}
+#ln{position:absolute;inset:0;width:100%;height:100%}
+#ln line{stroke:var(--line);stroke-width:1.5;stroke-dasharray:4 5;animation:d 1.2s linear infinite}
+@keyframes d{to{stroke-dashoffset:-18}}
+@media (prefers-reduced-motion:reduce){#ln line{animation:none}}
+#hub{width:92px;height:92px;border-radius:50%;background:var(--tx);color:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;letter-spacing:.12em;z-index:2;box-shadow:0 0 0 8px var(--card),0 0 0 9px var(--line)}
+#hub small{font-size:10px;letter-spacing:0;opacity:.7}
+.wide #hub{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+.narrow #hub{align-self:center;margin:4px 0 8px}
+.node{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:12px;padding:10px 12px;z-index:1;--c:var(--mut)}
+.wide .node{position:absolute;width:230px}
+.ok{--c:var(--ok)}.warn{--c:var(--warn)}.bad{--c:var(--bad)}
+.node.add{border-style:dashed;background:transparent}
+.node b{font-size:14px}.r{color:var(--mut);font-size:12px}.a{margin-top:6px;font-size:13px}.m{color:var(--mut);font:11px ui-monospace,Menlo,monospace;margin-top:4px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c);margin-right:6px}
+section{margin-top:18px}h2{font-size:14px;margin:0 0 8px}
+ul{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:12px}
+li{padding:9px 12px;border-bottom:1px solid var(--line);display:flex;gap:10px;font-size:13px}li:last-child{border:0}
+li time{color:var(--mut);font:12px ui-monospace,Menlo,monospace;flex:none}
+.lg{margin-top:10px;color:var(--mut);font-size:12px}
+</style></head><body><main>
+<header><div><h1>Live radar viewer</h1><span class="pill" id="upd">loading…</span> <span class="pill demo" id="demo" hidden>DEMO DATA</span></div><div id="sum"></div></header>
+<div id="stage"></div>
+<section><h2>Recent events</h2><ul id="ev"></ul>
+<div class="lg"><span class="dot" style="--c:var(--ok)"></span>live <span class="dot" style="--c:var(--warn)"></span>delayed <span class="dot" style="--c:var(--bad)"></span>error <span class="dot"></span>idle or off</div></section>
+</main><script>
+const $=s=>document.querySelector(s);let S=null,demo=false;
+const esc=t=>String(t??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function demoData(){const n=Date.now(),t=m=>new Date(n-m*6e4).toISOString();
+ return {updated:new Date(n).toISOString(),polls:412,alerts:9,state:"live",activity:"Scanned 118 filings · 1 alert",llm:true,
+ events:[{t:t(2),text:"🔴 Sample Pharma Ltd: auditor resign"},{t:t(14),text:"🟢 Demo Engineering Ltd: receipt of order"},{t:t(55),text:"🟡 Test Foods Ltd: dividend"}]}}
+async function load(){try{const r=await fetch("status.json?"+Date.now(),{cache:"no-store"});if(!r.ok)throw 0;S=await r.json();demo=false}catch(e){S=demoData();demo=true}draw()}
+function agents(){const age=(Date.now()-new Date(S.updated))/1000,
+ st=S.state==="error"?"bad":age>1500?"warn":"ok";
+ return [{n:"BSE Watcher",r:"Polls new announcements",st,a:S.state==="error"?S.activity:age>1500?"No update for "+Math.round(age/60)+" min":S.activity,m:S.polls+" polls"},
+ {n:"Keyword Matcher",r:"Tier 1 and tier 2 rules",st:st==="bad"?"warn":"ok",a:"Matches filings to keywords",m:S.alerts+" alerts"},
+ {n:"LLM Reader",r:"One-line direction",st:S.llm?"ok":"off",a:S.llm?"Reads tier-1 alerts":"Off · no API key",m:""},
+ {n:"Telegram Sender",r:"Instant push",st:"ok",a:"Sends on each match",m:S.alerts+" sent"},
+ {n:"Daily Ranker",r:"Top 10 after close",st:"idle",a:"Runs about 5 PM IST",m:""},
+ {n:"Add a watcher",r:"NSE · SEBI · bulk deals",st:"add",a:"Planned sources",m:""}]}
+const node=a=>`<div class="node ${a.st}"><div><span class="dot"></span><b>${esc(a.n)}</b></div><div class="r">${esc(a.r)}</div><div class="a">${esc(a.a)}</div><div class="m">${esc(a.m)}</div></div>`;
+function draw(){const A=agents(),st=$("#stage"),wide=innerWidth>=760,live=A.filter(a=>a.st==="ok").length;
+ st.className=wide?"wide":"narrow";
+ st.innerHTML=(wide?'<svg id="ln"></svg>':"")+`<div id="hub"><b>RADAR</b><small>${live} live</small></div>`+A.map(node).join("");
+ if(wide){const W=st.clientWidth,H=st.clientHeight,cx=W/2,cy=H/2,rx=W*.36,ry=H*.36;let L="";
+  st.querySelectorAll(".node").forEach((e,i,all)=>{const g=(-90+i*360/all.length)*Math.PI/180,x=cx+rx*Math.cos(g),y=cy+ry*Math.sin(g);
+   e.style.left=x-e.offsetWidth/2+"px";e.style.top=y-e.offsetHeight/2+"px";L+=`<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}"/>`});
+  $("#ln").innerHTML=L}
+ $("#demo").hidden=!demo;$("#sum").textContent=`${live} WORKING · ${S.alerts} ALERTS`;
+ $("#ev").innerHTML=(S.events||[]).slice(-8).reverse().map(e=>`<li><time>${new Date(e.t).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</time><span>${esc(e.text)}</span></li>`).join("")||'<li><span>No alerts yet</span></li>'}
+function tick(){if(!S)return;const s=Math.max(0,Math.round((Date.now()-new Date(S.updated))/1000));
+ $("#upd").textContent="updated "+(s<90?s+" s":Math.round(s/60)+" min")+" ago"}
+load();setInterval(load,15000);setInterval(tick,1000);addEventListener("resize",()=>S&&draw());
+</script></body></html>
