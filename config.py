@@ -14,6 +14,8 @@ KEYWORDS = {
     "foreign portfolio": (1, "?"), "foreign institutional": (1, "?"), "mutual fund": (1, "?"),
     "life insurance corporation": (1, "?"), "bulk deal": (1, "?"), "block deal": (1, "?"),
     "strategic investment": (1, "?"),
+    "bags order": (1, "+"), "wins order": (1, "+"), "order win": (1, "+"), "order inflow": (1, "+"),
+    "picks up stake": (1, "?"), "buys stake": (1, "?"), "raises stake": (1, "?"), "offloads stake": (1, "?"),
     # corporate moves
     "acquisition": (1, "?"), "merger": (1, "?"), "amalgamation": (1, "?"), "demerger": (1, "?"),
     "takeover": (1, "?"), "buyback": (1, "+"), "buy back": (1, "+"), "delisting": (1, "?"), "joint venture": (1, "?"),

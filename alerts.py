@@ -20,7 +20,7 @@ def write_status(state, activity, alerts=0, source=""):          # feeds status.
     ev = old.get("events", []) + EVENTS; EVENTS.clear()
     now = datetime.now().astimezone().isoformat(timespec="seconds")
     json.dump({"updated": now, "state": state, "activity": activity, "source": source, "polls": old.get("polls", 0) + 1,
-               "alerts": old.get("alerts", 0) + alerts, "llm": bool(os.getenv("ANTHROPIC_API_KEY")),
+               "alerts": old.get("alerts", 0) + alerts, "llm": STAT.get("llm") or {"on": False},
                "events": ev[-10:]}, open("status.json", "w"))
 
 def fetch_bse(pages=3):
@@ -38,22 +38,33 @@ def fetch_bse(pages=3):
 
 # (name, urls, only_for_watchlist). The first one is the main source.
 # Feed links below the first are from a public feed directory / unverified. A wrong link shows as FAILED in the viewer.
+def _gn(q):   # Google News search feed (India edition). Unofficial; Google allows personal, non-commercial use only.
+    return "https://news.google.com/rss/search?q=" + urllib.parse.quote(q) + "&hl=en-IN&gl=IN&ceid=IN:en"
+
+# (name, urls, only_for_watchlist). A name in MERGE reads ALL its urls; others stop at the first url that works.
 SOURCES = [
     ("BSE Announcements", ["https://www.bseindia.com/data/xml/announcements.xml",
                            "https://beta.bseindia.com/data/xml/announcements.xml"], False),   # all BSE-listed stocks
     ("SEBI", ["https://www.sebi.gov.in/sebirss.xml"], False),                                 # orders, circulars
+    ("Google News", [_gn('"bulk deal" OR "block deal" stock India when:1d'),
+                     _gn('("FII" OR "FPI" OR "mutual fund" OR "LIC") ("buys stake" OR "picks up stake" OR "raises stake") when:1d'),
+                     _gn('("bags order" OR "wins order" OR "order win") (NSE OR BSE) when:1d')], False),
+    ("Newspapers", ["https://economictimes.indiatimes.com/markets/stocks/rssfeeds/2146842.cms",   # ET Stocks
+                    "https://www.livemint.com/rss/markets",                                       # Mint Markets
+                    "https://www.business-standard.com/rss/markets-106.rss"], False),             # Business Standard (link unverified)
 ]
+MERGE = {"Google News", "Newspapers"}
+NOTES = {}
 if os.getenv("USE_PIB"):       # PIB (government press releases) blocks GitHub servers (403). Works only from some home networks.
     SOURCES.append(("PIB", ["https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3"], False))
 
 def fetch_rss(name, urls, wl_only):
-    last, pre = None, "" if name == SOURCES[0][0] else name + "|"
+    last, pre, allout, fails = None, "" if name == SOURCES[0][0] else name + "|", [], 0
     for u in urls:
         try:
-            hdr = {"User-Agent": UA}
-            with urllib.request.urlopen(urllib.request.Request(u, headers=hdr), timeout=30) as r:
+            with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": UA}), timeout=30) as r:
                 root = ET.fromstring(r.read())
-            out = []
+            got = []
             for it in (e for e in root.iter() if e.tag.split("}")[-1] in ("item", "entry")):   # RSS or Atom
                 def g(k, it=it):
                     for c in it:
@@ -62,21 +73,29 @@ def fetch_rss(name, urls, wl_only):
                 title, link = g("title"), g("link")
                 desc = re.sub(r"<[^>]+>", " ", g("description") or g("summary") or g("content"))
                 code = re.search(r"\b\d{6}\b", title)
-                out.append({"NEWSID": pre + (g("guid") or g("id") or link or hashlib.md5((title + g("pubDate")).encode()).hexdigest()),
+                got.append({"NEWSID": pre + (g("guid") or g("id") or link or hashlib.md5((title + g("pubDate")).encode()).hexdigest()),
                             "SCRIP_CD": code.group(0) if code else "", "SLONGNAME": title.split(" - ")[0],
                             "HEADLINE": title, "NEWSSUB": desc, "NEWS_DT": g("pubDate") or g("updated"), "LINK": link,
                             "SRC": name, "WL_ONLY": wl_only})
-            if out: return out
-            last = RuntimeError(f"no items (root={root.tag.split(chr(125))[-1]}, {len(root)} children)")
+            if got:
+                if name not in MERGE: return got
+                allout += got
+            else:
+                fails += 1; last = RuntimeError(f"no items (root={root.tag.split(chr(125))[-1]}, {len(root)} children)")
         except Exception as e:
-            last = e
+            fails += 1; last = e
+    if allout:
+        if fails: NOTES[name] = f"{fails} of {len(urls)} feeds failed"
+        return allout
     raise last
 
 def fetch_items():                                 # all sources; one failing does not stop the others
     items, info = [], {}
+    NOTES.clear()
     for name, urls, wl in SOURCES:
         try:
             got = fetch_rss(name, urls, wl); items += got; info[name] = {"ok": True, "n": len(got)}
+            if name in NOTES: info[name]["note"] = NOTES[name]
         except Exception as e:
             info[name] = {"ok": False, "err": str(e)[:70]}
     if not info[SOURCES[0][0]]["ok"]:              # main source failed -> old BSE API as backup
@@ -111,18 +130,32 @@ def match(item, wl):
     best = sorted(hits, key=lambda h: h[1])[0]
     return tier, best[2], [h[0] for h in hits]
 
+def llm_enabled():
+    return os.getenv("LLM_PROVIDER") == "github" or bool(os.getenv("ANTHROPIC_API_KEY"))
+
+def llm_ask(prompt):
+    """Free: LLM_PROVIDER=github (GitHub Models, uses the workflow's own token). Paid: ANTHROPIC_API_KEY."""
+    if os.getenv("LLM_PROVIDER") == "github":
+        url = "https://models.github.ai/inference/chat/completions"
+        hdr = {"Authorization": "Bearer " + os.getenv("GITHUB_TOKEN", ""), "Content-Type": "application/json",
+               "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+        body = {"model": os.getenv("LLM_MODEL", "openai/gpt-4o-mini"), "max_tokens": 120,
+                "messages": [{"role": "user", "content": prompt}]}
+    else:
+        url = "https://api.anthropic.com/v1/messages"
+        hdr = {"x-api-key": os.getenv("ANTHROPIC_API_KEY", ""), "anthropic-version": "2023-06-01", "content-type": "application/json"}
+        body = {"model": os.getenv("LLM_MODEL", "claude-sonnet-4-6"), "max_tokens": 120,
+                "messages": [{"role": "user", "content": prompt}]}
+    with urllib.request.urlopen(urllib.request.Request(url, json.dumps(body).encode(), hdr), timeout=30) as r:
+        d = json.load(r)
+    return (d["choices"][0]["message"]["content"] if os.getenv("LLM_PROVIDER") == "github" else d["content"][0]["text"]).strip()
+
 def llm_note(text):
-    key = os.getenv("ANTHROPIC_API_KEY")
-    if not key: return ""
-    body = json.dumps({"model": os.getenv("LLM_MODEL", "claude-sonnet-4-6"), "max_tokens": 120,
-        "messages": [{"role": "user", "content":
-        "Indian stock exchange filing. In ONE line (max 25 words): is it positive, negative or unclear "
-        "for shareholders, and why? Use only this text, do not invent numbers.\n\n" + text[:3000]}]}).encode()
-    req = urllib.request.Request("https://api.anthropic.com/v1/messages", body, {
-        "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
+    STAT["calls"] = STAT.get("calls", 0) + 1
+    if not llm_enabled() or STAT["calls"] > 8: return ""       # at most 8 LLM calls per scan (free limits)
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            return "\n🤖 " + json.load(r)["content"][0]["text"].strip()
+        return "\n🤖 " + llm_ask("Indian stock market item. In ONE line (max 25 words): is it positive, negative or unclear "
+                                 "for shareholders, and why? Use only this text, do not invent numbers.\n\n" + text[:3000])
     except Exception:
         return ""
 
@@ -131,7 +164,7 @@ def fmt(item, tier, tone, kws):
     link = (f"\n{item['LINK']}" if item.get("LINK") else
             f"\nhttps://www.bseindia.com/xml-data/corpfiling/AttachLive/{att}" if att else "")
     text = f"{item.get('HEADLINE','')} {item.get('NEWSSUB','')}".strip()
-    return (f"{ICON[tone]} TIER {tier} | {item.get('SLONGNAME')} ({item.get('SCRIP_CD')})\n"
+    return (f"{ICON[tone]} TIER {tier} | {item.get('SLONGNAME')}{' (' + str(item['SCRIP_CD']) + ')' if item.get('SCRIP_CD') else ''}\n"
             f"Keywords: {', '.join(kws)} · {item.get('SRC', 'BSE')}\n{text[:400]}\n{item.get('NEWS_DT','')}{link}"
             f"{llm_note(text)}")
 
@@ -145,6 +178,7 @@ def send(msg):
 STAT = {"new": 0, "gap": False}
 
 def cycle(items, seen, silent=False):
+    STAT["calls"] = 0
     wl, n, fresh, tot, new, extra = watchlist(), 0, set(), {}, {}, 0
     for it in items:
         src = it.get("SRC", "")
@@ -178,6 +212,9 @@ def main():
             items, info = fetch_items(); n = cycle(items, seen, silent=first); first = False
             keep = [k for k in seen if k.startswith("boot2:")] + [k for k in seen if not k.startswith("boot2:")][-3000:]
             json.dump(keep, open(SEEN, "w"))
+            if llm_enabled():                                         # self-test: tells the viewer if the LLM works
+                try: llm_ask("Reply with the single word OK."); STAT["llm"] = {"on": True, "ok": True}
+                except Exception as e: STAT["llm"] = {"on": True, "ok": False, "err": str(e)[:80]}
             warn = " · WARNING: possible missed items, scan more often" if STAT["gap"] else ""
             write_status("live", f"{len(items)} items · {STAT['new']} new · {n} alerts{warn}", n, info)
             print(f"{datetime.now():%H:%M:%S} checked {len(items)} items | " + ", ".join(f"{k}: {v['n'] if v['ok'] else 'FAILED'}" for k, v in info.items()) + f" | {STAT['new']} new | {n} alerts" + (" | WARNING: possible missed items" if STAT["gap"] else ""))
