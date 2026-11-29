@@ -1,1 +1,1 @@
-{"updated": "2026-11-29T14:51:05+00:00", "state": "live", "activity": "161 items \u00b7 12 new \u00b7 0 alerts", "source": {"BSE Announcements": {"ok": true, "n": 131}, "SEBI": {"ok": true, "n": 30}, "PIB": {"ok": false, "err": "HTTP Error 403: Forbidden"}}, "polls": 12, "alerts": 0, "llm": false, "events": []}
+{"updated": "2026-11-29T15:19:42+00:00", "state": "live", "activity": "161 items \u00b7 0 new \u00b7 0 alerts", "source": {"BSE Announcements": {"ok": true, "n": 131}, "SEBI": {"ok": true, "n": 30}}, "polls": 13, "alerts": 0, "llm": false, "events": []}
