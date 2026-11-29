@@ -85,7 +85,7 @@ def fetch_rss(name, urls, wl_only):
         except Exception as e:
             fails += 1; last = e
     if allout:
-        if fails: NOTES[name] = f"{fails} of {len(urls)} feeds failed"
+        if fails: NOTES[name] = f"{fails} of {len(urls)} feeds failed ({str(last)[:45]})"
         return allout
     raise last
 
@@ -147,7 +147,9 @@ def llm_ask(prompt):
         body = {"model": os.getenv("LLM_MODEL", "claude-sonnet-4-6"), "max_tokens": 120,
                 "messages": [{"role": "user", "content": prompt}]}
     with urllib.request.urlopen(urllib.request.Request(url, json.dumps(body).encode(), hdr), timeout=30) as r:
-        d = json.load(r)
+        raw = r.read().decode("utf-8", "replace")
+    try: d = json.loads(raw)
+    except Exception: raise RuntimeError("bad reply: " + raw[:70].replace("\n", " "))
     return (d["choices"][0]["message"]["content"] if os.getenv("LLM_PROVIDER") == "github" else d["content"][0]["text"]).strip()
 
 def llm_note(text):
