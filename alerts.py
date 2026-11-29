@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from config import KEYWORDS, POLL_SECONDS, PIB_ACTION, PIB_MONEY, MAX_PER_RUN
 
 SEEN = "seen.json"
-UA = "stock-radar/1.0 (personal, non-commercial; +https://github.com/G1BS/stock-radar)"
+UA = "Mozilla/5.0 (compatible; stock-radar/1.0; personal, non-commercial; +https://github.com/G1BS/stock-radar)"
 HDR = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
        "Accept": "application/json, text/plain, */*", "Accept-Language": "en-US,en;q=0.9",
        "Referer": "https://www.bseindia.com/", "Origin": "https://www.bseindia.com"}
