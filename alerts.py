@@ -4,7 +4,7 @@ Offline test: python alerts.py --file sample.json   (no network, no state saved)
 import json, os, re, sys, time, hashlib, urllib.request, urllib.parse
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
-from config import KEYWORDS, POLL_SECONDS, PIB_ACTION, PIB_MONEY, MAX_PER_RUN
+from config import KEYWORDS, POLL_SECONDS, MAX_PER_RUN
 
 SEEN = "seen.json"
 UA = "Mozilla/5.0 (compatible; stock-radar/1.0; personal, non-commercial; +https://github.com/G1BS/stock-radar)"
@@ -55,8 +55,6 @@ SOURCES = [
 ]
 MERGE = {"Google News", "Newspapers"}
 NOTES = {}
-if os.getenv("USE_PIB"):       # PIB (government press releases) blocks GitHub servers (403). Works only from some home networks.
-    SOURCES.append(("PIB", ["https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3"], False))
 
 def fetch_rss(name, urls, wl_only):
     last, pre, allout, fails = None, "" if name == SOURCES[0][0] else name + "|", [], 0
@@ -116,10 +114,6 @@ def in_watchlist(item, wl):
     return any(w == code or w in name for w in wl)
 
 def match(item, wl):
-    if item.get("SRC") == "PIB":                                  # government contract news
-        t = item.get("HEADLINE", "").lower()
-        ok = any(w in t for w in PIB_ACTION) and any(w in t for w in PIB_MONEY)
-        return (1, "+", ["government contract"]) if ok else None
     text = f"{item.get('HEADLINE','')} {item.get('NEWSSUB','')}".lower()
     hits = [(k, *KEYWORDS[k]) for k in KEYWORDS if k in text]
     if not hits: return None
@@ -131,7 +125,7 @@ def match(item, wl):
     return tier, best[2], [h[0] for h in hits]
 
 def llm_enabled():
-    return bool(os.getenv("GROQ_API_KEY") or os.getenv("ANTHROPIC_API_KEY") or os.getenv("LLM_PROVIDER") == "github")
+    return bool(os.getenv("GEMINI_API_KEY") or os.getenv("GROQ_API_KEY") or os.getenv("ANTHROPIC_API_KEY") or os.getenv("LLM_PROVIDER") == "github")
 
 def _post(url, hdr, body):
     hdr = {**hdr, "User-Agent": UA}
@@ -143,14 +137,20 @@ def _post(url, hdr, body):
         raise RuntimeError("bad reply: " + raw[:70].replace("\n", " "))
 
 def llm_ask(prompt):
-    """Tries in order: Groq (free key) -> GitHub Models (free, no key) -> Claude (paid key). First one that works wins."""
+    """Tries in order: Gemini (free key) -> Groq (free key) -> GitHub Models (free, no key) -> Claude (paid key). First one that works wins."""
     msgs, errs, tries = [{"role": "user", "content": prompt}], [], []
+    if os.getenv("GEMINI_API_KEY"): tries.append("Gemini")
     if os.getenv("GROQ_API_KEY"): tries.append("Groq")
     if os.getenv("LLM_PROVIDER") == "github": tries.append("GitHub Models")
     if os.getenv("ANTHROPIC_API_KEY"): tries.append("Claude")
     for who in tries:
         try:
-            if who == "Groq":
+            if who == "Gemini":
+                d = _post("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+                          {"Authorization": "Bearer " + os.environ["GEMINI_API_KEY"], "Content-Type": "application/json"},
+                          {"model": os.getenv("GEMINI_MODEL", "gemini-flash-latest"), "max_tokens": 400,
+                           "reasoning_effort": "low", "messages": msgs})
+            elif who == "Groq":
                 d = _post("https://api.groq.com/openai/v1/chat/completions",
                           {"Authorization": "Bearer " + os.environ["GROQ_API_KEY"], "Content-Type": "application/json"},
                           {"model": os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"), "max_tokens": 400, "reasoning_effort": "low", "messages": msgs})

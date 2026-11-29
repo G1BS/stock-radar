@@ -29,8 +29,5 @@ KEYWORDS = {
     "guidance": (2, "?"), "capacity expansion": (2, "+"), "capex": (2, "?"), "dividend": (2, "+"),
     "fund raise": (2, "?"), "rating upgrade": (2, "+"),
 }
-# PIB (government press releases) have no company names in the title, so use a simple rule:
-PIB_ACTION = ["inks", "signs", "signed", "contract", "awarded", "work order", "mou"]
-PIB_MONEY = ["crore", "worth"]
 POLL_SECONDS = 10800       # used only with --loop
 MAX_PER_RUN = 15           # most alerts sent in one scan; the rest are counted in one summary message
