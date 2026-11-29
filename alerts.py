@@ -164,7 +164,7 @@ def llm_ask(prompt):
                           {"x-api-key": os.environ["ANTHROPIC_API_KEY"], "anthropic-version": "2023-06-01", "content-type": "application/json"},
                           {"model": os.getenv("LLM_MODEL", "claude-sonnet-4-6"), "max_tokens": 120, "messages": msgs})
             text = d if isinstance(d, str) else (d["content"][0]["text"] if who == "Claude" else d["choices"][0]["message"]["content"])
-            STAT["via"] = who
+            STAT["via"] = who; STAT["errs"] = errs
             return text.strip()
         except Exception as e:
             errs.append(f"{who}: {str(e)[:40]}")
@@ -233,7 +233,8 @@ def main():
             keep = [k for k in seen if k.startswith("boot2:")] + [k for k in seen if not k.startswith("boot2:")][-3000:]
             json.dump(keep, open(SEEN, "w"))
             if llm_enabled():                                         # self-test: tells the viewer if the LLM works
-                try: llm_ask("Reply with the single word OK."); STAT["llm"] = {"on": True, "ok": True, "via": STAT.get("via")}
+                try: llm_ask("Reply with the single word OK."); STAT["llm"] = {"on": True, "ok": True, "via": STAT.get("via"),
+                                           "note": "; ".join(STAT.get("errs", []) + ([] if os.getenv("GROQ_API_KEY") else ["Groq key not found"]))}
                 except Exception as e: STAT["llm"] = {"on": True, "ok": False, "err": str(e)[:80]}
             warn = " · WARNING: possible missed items, scan more often" if STAT["gap"] else ""
             write_status("live", f"{len(items)} items · {STAT['new']} new · {n} alerts{warn}", n, info)
