@@ -16,10 +16,13 @@ def load_prices(symbols):
     close, vol = [], []
     for i in range(0, len(symbols), 50):                       # small batches, polite to Yahoo
         d = yf.download([s + ".NS" for s in symbols[i:i + 50]], period="1y", auto_adjust=True, progress=False)
+        if d.empty: continue
         close.append(d["Close"]); vol.append(d["Volume"]); time.sleep(2)
+    if not close: raise RuntimeError("Yahoo returned no price data (blocked or rate-limited)")
     c, v = pd.concat(close, axis=1), pd.concat(vol, axis=1)
     c.columns = [x.replace(".NS", "") for x in c.columns]; v.columns = c.columns
-    return c.dropna(axis=1, thresh=210), v
+    keep = c.dropna(axis=1, thresh=210).columns
+    return c[keep], v[keep]
 
 def load_fund(symbols):
     import yfinance as yf
@@ -32,7 +35,10 @@ def load_fund(symbols):
         except Exception:
             pass
         time.sleep(0.5)
-    return pd.DataFrame.from_dict(rows, orient="index").apply(pd.to_numeric, errors="ignore")
+    df = pd.DataFrame.from_dict(rows, orient="index")
+    for k in ["roe", "de", "eg", "rg", "pe"]:
+        df[k] = pd.to_numeric(df[k], errors="coerce")
+    return df
 
 def pct(s, high_good=True):
     r = s.rank(pct=True) * 100
@@ -83,4 +89,8 @@ def main():
     send(f"📊 Top {a.top} ({a.mode}) · Yahoo data, latest-quarter growth\n" + "\n".join(lines) if lines else "📊 Ranker: no stock passed the filters")
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:                      # tell Telegram why, so it never fails silently
+        from alerts import send
+        send(f"⚠️ Ranker failed: {str(e)[:200]}"); raise
