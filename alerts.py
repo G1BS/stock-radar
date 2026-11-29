@@ -4,7 +4,7 @@ Offline test: python alerts.py --file sample.json   (no network, no state saved)
 import json, os, re, sys, time, hashlib, urllib.request, urllib.parse
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
-from config import KEYWORDS, POLL_SECONDS
+from config import KEYWORDS, POLL_SECONDS, PIB_ACTION, PIB_MONEY, MAX_PER_RUN
 
 SEEN = "seen.json"
 UA = "stock-radar/1.0 (personal, non-commercial; +https://github.com/G1BS/stock-radar)"
@@ -40,11 +40,9 @@ def fetch_bse(pages=3):
 # Feed links below the first are from a public feed directory / unverified. A wrong link shows as FAILED in the viewer.
 SOURCES = [
     ("BSE Announcements", ["https://www.bseindia.com/data/xml/announcements.xml",
-                           "https://beta.bseindia.com/data/xml/announcements.xml"], False),
-    ("BSE Insider Trading", ["https://www.bseindia.com/Data/XML/InsiderTradingFeed.aspx"], True),
-    ("BSE Board Meetings", ["https://beta.bseindia.com/Data/XML/BoardMeetingsFeed.xml"], True),
-    ("BSE Corporate Actions", ["https://www.bseindia.com/data/XML/CorpActionFeed.aspx"], True),
-    ("SEBI", ["https://www.sebi.gov.in/sebirss.xml"], False),
+                           "https://beta.bseindia.com/data/xml/announcements.xml"], False),   # all BSE-listed stocks
+    ("SEBI", ["https://www.sebi.gov.in/sebirss.xml"], False),                                 # orders, circulars
+    ("PIB", ["https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3"], False),               # government press releases
 ]
 
 def fetch_rss(name, urls, wl_only):
@@ -98,6 +96,10 @@ def in_watchlist(item, wl):
     return any(w == code or w in name for w in wl)
 
 def match(item, wl):
+    if item.get("SRC") == "PIB":                                  # government contract news
+        t = item.get("HEADLINE", "").lower()
+        ok = any(w in t for w in PIB_ACTION) and any(w in t for w in PIB_MONEY)
+        return (1, "+", ["government contract"]) if ok else None
     text = f"{item.get('HEADLINE','')} {item.get('NEWSSUB','')}".lower()
     hits = [(k, *KEYWORDS[k]) for k in KEYWORDS if k in text]
     if not hits: return None
@@ -142,7 +144,7 @@ def send(msg):
 STAT = {"new": 0, "gap": False}
 
 def cycle(items, seen, silent=False):
-    wl, n, fresh, tot, new = watchlist(), 0, set(), {}, {}
+    wl, n, fresh, tot, new, extra = watchlist(), 0, set(), {}, {}, 0
     for it in items:
         src = it.get("SRC", "")
         if src and f"boot2:{src}" not in seen: fresh.add(src)     # first time seeing a source: stay silent
@@ -152,9 +154,11 @@ def cycle(items, seen, silent=False):
         seen[nid] = 1; new[src] = new.get(src, 0) + 1
         m = None if (silent or src in fresh) else match(it, wl)
         if m:
+            if n >= MAX_PER_RUN: extra += 1; continue
             send(fmt(it, *m)); n += 1
             EVENTS.append({"t": datetime.now().astimezone().isoformat(timespec="seconds"),
                            "text": f"{ICON[m[1]]} Tier {m[0]} alert sent · {m[2][0]} · {src or 'BSE'}"})
+    if extra: send(f"⚠️ {extra} more matches not sent (limit {MAX_PER_RUN} per scan). Tune keywords in config.py.")
     seen.update({f"boot2:{x}": 1 for x in fresh})
     main_src = SOURCES[0][0]
     STAT["new"] = sum(new.values())

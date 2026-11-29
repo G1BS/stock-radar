@@ -1,7 +1,5 @@
 name: ranker
 on:
-  schedule:
-    - cron: "30 11 * * 1-5"       # ~5 PM IST after close
   workflow_dispatch:
 permissions:
   contents: write
