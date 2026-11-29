@@ -55,17 +55,20 @@ def fetch_rss(name, urls, wl_only):
             with urllib.request.urlopen(urllib.request.Request(u, headers=hdr), timeout=30) as r:
                 root = ET.fromstring(r.read())
             out = []
-            for it in root.iter("item"):
-                g = lambda k: (it.findtext(k) or "").strip()
+            for it in (e for e in root.iter() if e.tag.split("}")[-1] in ("item", "entry")):   # RSS or Atom
+                def g(k, it=it):
+                    for c in it:
+                        if c.tag.split("}")[-1] == k: return (c.text or c.get("href") or "").strip()
+                    return ""
                 title, link = g("title"), g("link")
-                desc = re.sub(r"<[^>]+>", " ", g("description"))
+                desc = re.sub(r"<[^>]+>", " ", g("description") or g("summary") or g("content"))
                 code = re.search(r"\b\d{6}\b", title)
-                out.append({"NEWSID": pre + (g("guid") or link or hashlib.md5((title + g("pubDate")).encode()).hexdigest()),
+                out.append({"NEWSID": pre + (g("guid") or g("id") or link or hashlib.md5((title + g("pubDate")).encode()).hexdigest()),
                             "SCRIP_CD": code.group(0) if code else "", "SLONGNAME": title.split(" - ")[0],
-                            "HEADLINE": title, "NEWSSUB": desc, "NEWS_DT": g("pubDate"), "LINK": link,
+                            "HEADLINE": title, "NEWSSUB": desc, "NEWS_DT": g("pubDate") or g("updated"), "LINK": link,
                             "SRC": name, "WL_ONLY": wl_only})
             if out: return out
-            last = RuntimeError("empty feed")
+            last = RuntimeError(f"no items (root={root.tag.split(chr(125))[-1]}, {len(root)} children)")
         except Exception as e:
             last = e
     raise last
