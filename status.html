@@ -54,7 +54,7 @@ function agents(){const age=(Date.now()-new Date(S.updated))/1000,late=age>14400
  up=src.some(a=>a.st==="ok"),L=(S.llm&&typeof S.llm==="object")?S.llm:{on:!!S.llm,ok:!!S.llm};
  return [...src,
  {n:"Keyword Matcher",r:"Tier 1 and tier 2 rules",st:up?"ok":"warn",a:"Matches items to keywords",m:S.alerts+" alerts"},
- {n:"LLM Reader",r:"One-line direction",st:!L.on?"off":L.ok?"ok":"bad",a:!L.on?"Off · not connected":L.ok?"Adds a 🤖 line to alerts":(L.err||"Failed"),m:""},
+ {n:"LLM Reader",r:"One-line direction",st:!L.on?"off":L.ok?"ok":"bad",a:!L.on?"Off · not connected":L.ok?"Adds a 🤖 line · "+(L.via||"LLM"):(L.err||"Failed"),m:""},
  {n:"Telegram Sender",r:"Instant push",st:"ok",a:"Sends on each match",m:S.alerts+" sent"}]}
 const node=a=>`<div class="node ${a.st}"><div><span class="dot"></span><b>${esc(a.n)}</b></div><div class="r">${esc(a.r)}</div><div class="a">${esc(a.a)}</div><div class="m">${esc(a.m)}</div></div>`;
 function draw(){const A=agents(),st=$("#stage"),wide=innerWidth>=760,live=A.filter(a=>a.st==="ok").length;

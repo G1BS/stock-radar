@@ -131,28 +131,44 @@ def match(item, wl):
     return tier, best[2], [h[0] for h in hits]
 
 def llm_enabled():
-    return os.getenv("LLM_PROVIDER") == "github" or bool(os.getenv("ANTHROPIC_API_KEY"))
+    return bool(os.getenv("GROQ_API_KEY") or os.getenv("ANTHROPIC_API_KEY") or os.getenv("LLM_PROVIDER") == "github")
 
-def llm_ask(prompt):
-    """Free: LLM_PROVIDER=github (GitHub Models, uses the workflow's own token). Paid: ANTHROPIC_API_KEY."""
-    if os.getenv("LLM_PROVIDER") == "github":
-        url = "https://models.github.ai/inference/chat/completions"
-        hdr = {"Authorization": "Bearer " + os.getenv("GITHUB_TOKEN", ""), "Content-Type": "application/json",
-               "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-        body = {"model": os.getenv("LLM_MODEL", "openai/gpt-4o-mini"), "max_tokens": 120,
-                "messages": [{"role": "user", "content": prompt}]}
-    else:
-        url = "https://api.anthropic.com/v1/messages"
-        hdr = {"x-api-key": os.getenv("ANTHROPIC_API_KEY", ""), "anthropic-version": "2023-06-01", "content-type": "application/json"}
-        body = {"model": os.getenv("LLM_MODEL", "claude-sonnet-4-6"), "max_tokens": 120,
-                "messages": [{"role": "user", "content": prompt}]}
+def _post(url, hdr, body):
+    hdr = {**hdr, "User-Agent": UA}
     with urllib.request.urlopen(urllib.request.Request(url, json.dumps(body).encode(), hdr), timeout=30) as r:
         raw = r.read().decode("utf-8", "replace")
-    try: d = json.loads(raw)
-    except Exception:                                   # GitHub Models may return the answer as plain text
+    try: return json.loads(raw)
+    except Exception:                                   # some servers return the answer as plain text
         if raw.strip() and raw.lstrip()[0] not in "<{[": return raw.strip()
         raise RuntimeError("bad reply: " + raw[:70].replace("\n", " "))
-    return (d["choices"][0]["message"]["content"] if os.getenv("LLM_PROVIDER") == "github" else d["content"][0]["text"]).strip()
+
+def llm_ask(prompt):
+    """Tries in order: Groq (free key) -> GitHub Models (free, no key) -> Claude (paid key). First one that works wins."""
+    msgs, errs, tries = [{"role": "user", "content": prompt}], [], []
+    if os.getenv("GROQ_API_KEY"): tries.append("Groq")
+    if os.getenv("LLM_PROVIDER") == "github": tries.append("GitHub Models")
+    if os.getenv("ANTHROPIC_API_KEY"): tries.append("Claude")
+    for who in tries:
+        try:
+            if who == "Groq":
+                d = _post("https://api.groq.com/openai/v1/chat/completions",
+                          {"Authorization": "Bearer " + os.environ["GROQ_API_KEY"], "Content-Type": "application/json"},
+                          {"model": os.getenv("GROQ_MODEL", "llama-3.1-8b-instant"), "max_tokens": 120, "messages": msgs})
+            elif who == "GitHub Models":
+                d = _post("https://models.github.ai/inference/chat/completions",
+                          {"Authorization": "Bearer " + os.getenv("GITHUB_TOKEN", ""), "Content-Type": "application/json",
+                           "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
+                          {"model": os.getenv("LLM_MODEL", "openai/gpt-4o-mini"), "max_tokens": 120, "messages": msgs})
+            else:
+                d = _post("https://api.anthropic.com/v1/messages",
+                          {"x-api-key": os.environ["ANTHROPIC_API_KEY"], "anthropic-version": "2023-06-01", "content-type": "application/json"},
+                          {"model": os.getenv("LLM_MODEL", "claude-sonnet-4-6"), "max_tokens": 120, "messages": msgs})
+            text = d if isinstance(d, str) else (d["content"][0]["text"] if who == "Claude" else d["choices"][0]["message"]["content"])
+            STAT["via"] = who
+            return text.strip()
+        except Exception as e:
+            errs.append(f"{who}: {str(e)[:40]}")
+    raise RuntimeError("; ".join(errs) or "no LLM configured")
 
 def llm_note(text):
     STAT["calls"] = STAT.get("calls", 0) + 1
@@ -217,7 +233,7 @@ def main():
             keep = [k for k in seen if k.startswith("boot2:")] + [k for k in seen if not k.startswith("boot2:")][-3000:]
             json.dump(keep, open(SEEN, "w"))
             if llm_enabled():                                         # self-test: tells the viewer if the LLM works
-                try: llm_ask("Reply with the single word OK."); STAT["llm"] = {"on": True, "ok": True}
+                try: llm_ask("Reply with the single word OK."); STAT["llm"] = {"on": True, "ok": True, "via": STAT.get("via")}
                 except Exception as e: STAT["llm"] = {"on": True, "ok": False, "err": str(e)[:80]}
             warn = " · WARNING: possible missed items, scan more often" if STAT["gap"] else ""
             write_status("live", f"{len(items)} items · {STAT['new']} new · {n} alerts{warn}", n, info)
