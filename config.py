@@ -16,4 +16,4 @@ KEYWORDS = {
     "preferential issue": (2, "?"), "qip": (2, "?"), "fund raise": (2, "?"),
     "dividend": (2, "+"), "joint venture": (2, "?"), "merger": (2, "?"),
 }
-POLL_SECONDS = 60          # used only with --loop
+POLL_SECONDS = 10800         # used only with --loop

@@ -11,3 +11,6 @@ Live viewer: enable GitHub Pages (Settings -> Pages -> main branch, root). Open 
 Telegram test: python alerts.py --file sample.json  (sends 2 sample alerts to your Telegram)
 
 Sources: BSE announcements (main), BSE insider trading / board meetings / corporate actions (alerts only for stocks in watchlist.txt), SEBI. Edit SOURCES in alerts.py.
+
+Compliance notes: personal, non-commercial use only. Do not republish BSE/SEBI/Yahoo content. NSE website is NOT accessed (its terms forbid automated collection).
+Ranker needs no files: it reads universe.txt and Yahoo data. Alerts run every 3 hours (BSE RSS shows only the latest ~70 items: watch the WARNING line).

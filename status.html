@@ -47,9 +47,9 @@ function demoData(){const n=Date.now(),t=m=>new Date(n-m*6e4).toISOString();
  return {updated:new Date(n).toISOString(),polls:412,alerts:9,state:"live",activity:"Scanned 118 filings · 1 alert",llm:true,source:{"BSE Announcements":{ok:true,n:70},"BSE Insider Trading":{ok:true,n:40},"BSE Board Meetings":{ok:true,n:25},"BSE Corporate Actions":{ok:false,err:"HTTP Error 404"},"SEBI":{ok:true,n:15}},
  events:[{t:t(2),text:"🔴 Sample Pharma Ltd: auditor resign"},{t:t(14),text:"🟢 Demo Engineering Ltd: receipt of order"},{t:t(55),text:"🟡 Test Foods Ltd: dividend"}]}}
 async function load(){try{const r=await fetch("status.json?"+Date.now(),{cache:"no-store"});if(!r.ok)throw 0;S=await r.json();demo=false}catch(e){S=demoData();demo=true}draw()}
-function agents(){const age=(Date.now()-new Date(S.updated))/1000,late=age>1500,
+function agents(){const age=(Date.now()-new Date(S.updated))/1000,late=age>14400,
  so=(S.source&&typeof S.source==="object")?S.source:{[S.source||"BSE"]:{ok:S.state!=="error",n:"?"}},
- src=Object.entries(so).map(([k,v])=>({n:k,r:k.includes("API")?"Source: BSE website API":"Source: RSS feed",st:v.ok?(late?"warn":"ok"):"bad",a:v.ok?v.n+" items checked":(v.err||"Failed"),m:late?"No update for "+Math.round(age/60)+" min":""})),
+ src=Object.entries(so).map(([k,v])=>({n:k,r:k.includes("API")?"Source: BSE website API":"Source: RSS feed",st:v.ok?(late?"warn":"ok"):"bad",a:v.ok?v.n+" items checked":(v.err||"Failed"),m:late?"No update for "+(age/3600).toFixed(1)+" h":""})),
  up=src.some(a=>a.st==="ok");
  return [...src,
  {n:"Keyword Matcher",r:"Tier 1 and tier 2 rules",st:up?"ok":"warn",a:"Matches items to keywords",m:S.alerts+" alerts"},
@@ -66,6 +66,6 @@ function draw(){const A=agents(),st=$("#stage"),wide=innerWidth>=760,live=A.filt
  $("#demo").hidden=!demo;$("#sum").textContent=`${live} WORKING · ${S.alerts} ALERTS`;
  $("#ev").innerHTML=(S.events||[]).slice(-8).reverse().map(e=>`<li><time>${new Date(e.t).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</time><span>${esc(e.text)}</span></li>`).join("")||'<li><span>No alerts yet</span></li>'}
 function tick(){if(!S)return;const s=Math.max(0,Math.round((Date.now()-new Date(S.updated))/1000));
- $("#upd").textContent="updated "+(s<90?s+" s":Math.round(s/60)+" min")+" ago"}
+ $("#upd").textContent="updated "+(s<90?s+" s":s<5400?Math.round(s/60)+" min":(s/3600).toFixed(1)+" h")+" ago"}
 load();setInterval(load,15000);setInterval(tick,1000);addEventListener("resize",()=>S&&draw());
 </script></body></html>

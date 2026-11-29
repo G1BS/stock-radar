@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from config import KEYWORDS, POLL_SECONDS
 
 SEEN = "seen.json"
+UA = "stock-radar/1.0 (personal, non-commercial; +https://github.com/G1BS/stock-radar)"
 HDR = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
        "Accept": "application/json, text/plain, */*", "Accept-Language": "en-US,en;q=0.9",
        "Referer": "https://www.bseindia.com/", "Origin": "https://www.bseindia.com"}
@@ -20,7 +21,7 @@ def write_status(state, activity, alerts=0, source=""):          # feeds status.
     now = datetime.now().astimezone().isoformat(timespec="seconds")
     json.dump({"updated": now, "state": state, "activity": activity, "source": source, "polls": old.get("polls", 0) + 1,
                "alerts": old.get("alerts", 0) + alerts, "llm": bool(os.getenv("ANTHROPIC_API_KEY")),
-               "events": ev[-30:]}, open("status.json", "w"))
+               "events": ev[-10:]}, open("status.json", "w"))
 
 def fetch_bse(pages=3):
     now = datetime.now(); frm = now - timedelta(days=1)
@@ -50,7 +51,7 @@ def fetch_rss(name, urls, wl_only):
     last, pre = None, "" if name == SOURCES[0][0] else name + "|"
     for u in urls:
         try:
-            hdr = HDR if "bseindia" in u else {"User-Agent": HDR["User-Agent"]}
+            hdr = {"User-Agent": UA}
             with urllib.request.urlopen(urllib.request.Request(u, headers=hdr), timeout=30) as r:
                 root = ET.fromstring(r.read())
             out = []
@@ -135,34 +136,43 @@ def send(msg):
     data = urllib.parse.urlencode({"chat_id": chat, "text": msg[:4000]}).encode()
     urllib.request.urlopen(f"https://api.telegram.org/bot{tok}/sendMessage", data, timeout=30)
 
+STAT = {"new": 0, "gap": False}
+
 def cycle(items, seen, silent=False):
-    wl, n, fresh = watchlist(), 0, set()
+    wl, n, fresh, tot, new = watchlist(), 0, set(), {}, {}
     for it in items:
         src = it.get("SRC", "")
-        if src and f"boot:{src}" not in seen: fresh.add(src)      # first time seeing a source: stay silent
-        nid = str(it.get("NEWSID"))
+        if src and f"boot2:{src}" not in seen: fresh.add(src)     # first time seeing a source: stay silent
+        nid = hashlib.md5(str(it.get("NEWSID")).encode()).hexdigest()[:10]
+        tot[src] = tot.get(src, 0) + 1
         if nid in seen: continue
-        seen.add(nid)
+        seen[nid] = 1; new[src] = new.get(src, 0) + 1
         m = None if (silent or src in fresh) else match(it, wl)
         if m:
             send(fmt(it, *m)); n += 1
             EVENTS.append({"t": datetime.now().astimezone().isoformat(timespec="seconds"),
-                           "text": f"{ICON[m[1]]} {it.get('SLONGNAME')}: {', '.join(m[2][:2])}"})
-    seen.update(f"boot:{x}" for x in fresh)
+                           "text": f"{ICON[m[1]]} Tier {m[0]} alert sent · {m[2][0]} · {src or 'BSE'}"})
+    seen.update({f"boot2:{x}": 1 for x in fresh})
+    main_src = SOURCES[0][0]
+    STAT["new"] = sum(new.values())
+    STAT["gap"] = (not silent and main_src not in fresh and tot.get(main_src, 0) >= 50
+                   and new.get(main_src, 0) >= 0.9 * tot[main_src])   # feed shows only latest ~70: we may have missed items
     return n
 
 def main():
     if "--file" in sys.argv:                      # offline test
         items = json.load(open(sys.argv[sys.argv.index("--file") + 1]))
-        print(cycle(items, set()), "alerts"); return
+        print(cycle(items, {}), "alerts"); return
     first = not os.path.exists(SEEN)
-    seen = set(json.load(open(SEEN))) if not first else set()
+    seen = dict.fromkeys(json.load(open(SEEN))) if not first else {}
     while True:
         try:
             items, info = fetch_items(); n = cycle(items, seen, silent=first); first = False
-            json.dump(sorted(seen)[-5000:], open(SEEN, "w"))
-            write_status("live", f"Scanned {len(items)} items · {n} alerts", n, info)
-            print(f"{datetime.now():%H:%M:%S} checked {len(items)} items | " + ", ".join(f"{k}: {v['n'] if v['ok'] else 'FAILED'}" for k, v in info.items()) + f" | {n} alerts")
+            keep = [k for k in seen if k.startswith("boot2:")] + [k for k in seen if not k.startswith("boot2:")][-3000:]
+            json.dump(keep, open(SEEN, "w"))
+            warn = " · WARNING: possible missed items, scan more often" if STAT["gap"] else ""
+            write_status("live", f"{len(items)} items · {STAT['new']} new · {n} alerts{warn}", n, info)
+            print(f"{datetime.now():%H:%M:%S} checked {len(items)} items | " + ", ".join(f"{k}: {v['n'] if v['ok'] else 'FAILED'}" for k, v in info.items()) + f" | {STAT['new']} new | {n} alerts" + (" | WARNING: possible missed items" if STAT["gap"] else ""))
         except Exception as e:
             print("fetch failed:", e); write_status("error", f"Fetch failed: {str(e)[:120]}")
         if "--loop" not in sys.argv: break
