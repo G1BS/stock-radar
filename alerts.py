@@ -153,7 +153,7 @@ def llm_ask(prompt):
             if who == "Groq":
                 d = _post("https://api.groq.com/openai/v1/chat/completions",
                           {"Authorization": "Bearer " + os.environ["GROQ_API_KEY"], "Content-Type": "application/json"},
-                          {"model": os.getenv("GROQ_MODEL", "llama-3.1-8b-instant"), "max_tokens": 120, "messages": msgs})
+                          {"model": os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"), "max_tokens": 400, "reasoning_effort": "low", "messages": msgs})
             elif who == "GitHub Models":
                 d = _post("https://models.github.ai/inference/chat/completions",
                           {"Authorization": "Bearer " + os.getenv("GITHUB_TOKEN", ""), "Content-Type": "application/json",
@@ -164,6 +164,7 @@ def llm_ask(prompt):
                           {"x-api-key": os.environ["ANTHROPIC_API_KEY"], "anthropic-version": "2023-06-01", "content-type": "application/json"},
                           {"model": os.getenv("LLM_MODEL", "claude-sonnet-4-6"), "max_tokens": 120, "messages": msgs})
             text = d if isinstance(d, str) else (d["content"][0]["text"] if who == "Claude" else d["choices"][0]["message"]["content"])
+            if not (text or "").strip(): raise RuntimeError("empty answer")
             STAT["via"] = who; STAT["errs"] = errs
             return text.strip()
         except Exception as e:
