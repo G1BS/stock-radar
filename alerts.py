@@ -149,7 +149,9 @@ def llm_ask(prompt):
     with urllib.request.urlopen(urllib.request.Request(url, json.dumps(body).encode(), hdr), timeout=30) as r:
         raw = r.read().decode("utf-8", "replace")
     try: d = json.loads(raw)
-    except Exception: raise RuntimeError("bad reply: " + raw[:70].replace("\n", " "))
+    except Exception:                                   # GitHub Models may return the answer as plain text
+        if raw.strip() and raw.lstrip()[0] not in "<{[": return raw.strip()
+        raise RuntimeError("bad reply: " + raw[:70].replace("\n", " "))
     return (d["choices"][0]["message"]["content"] if os.getenv("LLM_PROVIDER") == "github" else d["content"][0]["text"]).strip()
 
 def llm_note(text):
