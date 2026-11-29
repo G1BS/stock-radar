@@ -42,8 +42,9 @@ SOURCES = [
     ("BSE Announcements", ["https://www.bseindia.com/data/xml/announcements.xml",
                            "https://beta.bseindia.com/data/xml/announcements.xml"], False),   # all BSE-listed stocks
     ("SEBI", ["https://www.sebi.gov.in/sebirss.xml"], False),                                 # orders, circulars
-    ("PIB", ["https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3"], False),               # government press releases
 ]
+if os.getenv("USE_PIB"):       # PIB (government press releases) blocks GitHub servers (403). Works only from some home networks.
+    SOURCES.append(("PIB", ["https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3"], False))
 
 def fetch_rss(name, urls, wl_only):
     last, pre = None, "" if name == SOURCES[0][0] else name + "|"

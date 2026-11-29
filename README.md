@@ -14,3 +14,5 @@ Sources: BSE announcements (main), BSE insider trading / board meetings / corpor
 
 Compliance notes: personal, non-commercial use only. Do not republish BSE/SEBI/Yahoo content. NSE website is NOT accessed (its terms forbid automated collection).
 Ranker needs no files: it reads universe.txt and Yahoo data. Alerts run every 3 hours (BSE RSS shows only the latest ~70 items: watch the WARNING line).
+
+PIB: set USE_PIB=1 to add it (home PC only, GitHub is blocked). LLM: add secret ANTHROPIC_API_KEY.
