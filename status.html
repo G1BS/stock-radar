@@ -54,6 +54,7 @@ function agents(){const age=(Date.now()-new Date(S.updated))/1000,late=age>14400
  L=(S.llm&&typeof S.llm==="object")?S.llm:{on:!!S.llm,ok:!!S.llm};
  return [...src,
  {n:"Impact Judge",r:"LLM keeps only price-moving items",st:!L.on?"off":L.ok===false?"bad":"ok",a:!L.on?"Off · not connected":L.ok===false?(L.err||"Failed"):"Judges new items"+(L.via?" · "+L.via:""),m:S.alerts+" alerts"+(S.left?" · "+S.left+" waiting":"")},
+ {n:"Price Check",r:"Do alerts beat Nifty?",st:!S.track?"off":(S.track.yahoo!=="ok"?"warn":"ok"),a:!S.track?"Starts with the first alert":S.track.yahoo!=="ok"?S.track.yahoo:(S.track.h5&&S.track.h5.n?"5-day: "+S.track.h5.hit+"% right, "+S.track.h5.avg+"% vs Nifty ("+S.track.h5.n+" alerts)":S.track.h1&&S.track.h1.n?"1-day: "+S.track.h1.hit+"% right, "+S.track.h1.avg+"% vs Nifty ("+S.track.h1.n+" alerts)":"Collecting "+(S.track.n||0)+" alerts"),m:S.track&&S.track.n<30?"Too few to trust (need 30+)":""},
  {n:"Telegram Sender",r:"Instant push",st:S.tg_fail?"warn":"ok",a:S.tg_fail?S.tg_fail+" send failures":"Sends each alert",m:""}]}
 const node=a=>`<div class="node ${a.st}"><div><span class="dot"></span><b>${esc(a.n)}</b></div><div class="r">${esc(a.r)}</div><div class="a">${esc(a.a)}</div><div class="m">${esc(a.m)}</div></div>`;
 function draw(){const A=agents(),st=$("#stage"),wide=innerWidth>=760,live=A.filter(a=>a.st==="ok").length;

@@ -2,7 +2,7 @@
 Run once: python alerts.py      Run forever: python alerts.py --loop"""
 import json, os, re, sys, time, hashlib, urllib.request, urllib.parse
 import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from config import POLL_SECONDS, BATCH, MAX_BATCHES, MIN_IMPACT, MAX_ALERTS, ROUTINE
 
 SEEN, STATUS = "seen.json", "status.json"
@@ -162,7 +162,7 @@ def write_status(state, activity, alerts, source):
     now = datetime.now().astimezone().isoformat(timespec="seconds")
     json.dump({"updated": now, "state": state, "activity": activity, "polls": old.get("polls", 0) + 1,
                "alerts": old.get("alerts", 0) + alerts, "llm": llm, "tg_fail": STAT.get("tg_fail", 0),
-               "left": STAT.get("left", 0), "source": source, "events": ev[-10:]}, open(STATUS, "w"))
+               "left": STAT.get("left", 0), "codepct": STAT.get("codepct"), "track": STAT.get("track") or old.get("track"), "source": source, "events": ev[-10:]}, open(STATUS, "w"))
 
 def hid(it): return hashlib.md5(str(it["id"]).encode()).hexdigest()[:10]
 
@@ -170,17 +170,18 @@ def scan(items, seen, silent=False):
     STAT["left"] = 0
     fresh = {s for s in {it["src"] for it in items} if f"boot2:{s}" not in seen}
     new, main = [], SOURCES[0][0]
-    unseen_main = total_main = 0
+    unseen_main = total_main = code_main = 0
     for it in items:
         h = hid(it)
-        if it["src"] == main: total_main += 1
+        if it["src"] == main:
+            total_main += 1; code_main += bool(re.search(r"\b\d{6}\b", it["title"]))
         if h in seen: continue
         if it["src"] == main: unseen_main += 1
         text = (it["title"] + " " + it["desc"]).lower()
         if silent or it["src"] in fresh or any(w in text for w in ROUTINE):
             seen[h] = 1; continue                       # first sight of a source, or routine filing: never alerts
         new.append((h, it))
-    STAT["new"] = len(new)
+    STAT["new"] = len(new); STAT["codepct"] = round(100 * code_main / total_main) if total_main else None
     STAT["gap"] = (not silent and main not in fresh and total_main >= 50 and unseen_main >= 0.9 * total_main)
     today, yday = datetime.now().strftime("%Y%m%d"), (datetime.now() - timedelta(days=1)).strftime("%Y%m%d")
     sent = extra = done = 0
@@ -207,13 +208,72 @@ def scan(items, seen, silent=False):
             link = f"\n{it['link']}" if it["link"] else ""
             if send(f"{ICON[d]} IMPACT {imp}/5 · {d.upper()} · {co}\n{str(p.get('why', ''))[:200]}\n"
                     f"{it['src']}: {it['title'][:140]}{link}"):
-                sent += 1; seen[f"al:{key}:{today}"] = 1
+                sent += 1; seen[f"al:{key}:{today}"] = 1; ALERTS.append({"it": it, "co": co, "dir": d, "imp": imp})
                 EVENTS.append({"t": datetime.now().astimezone().isoformat(timespec="seconds"),
                                "text": f"{ICON[d]} Impact {imp}/5 alert sent · {it['src']}"})
     STAT["left"] = len(new) - done
     if extra: send(f"⚠️ {extra} more high-impact items not sent (limit {MAX_ALERTS} per scan).")
     seen.update({f"boot2:{x}": 1 for x in fresh})
     return sent
+
+# ---------- price check: did the stock move the way the alert said? (1 and 5 trading days, vs Nifty) ----------
+TRACK, ALERTS = "track.json", []
+
+def yget(url):
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=30) as r:
+        return json.load(r)
+
+def closes(sym, rng="6mo"):
+    res = yget("https://query1.finance.yahoo.com/v8/finance/chart/" + urllib.parse.quote(sym) + f"?range={rng}&interval=1d")["chart"]["result"][0]
+    off, cl = res["meta"].get("gmtoffset", 19800), res["indicators"]["quote"][0]["close"]
+    return [(datetime.fromtimestamp(t + off, timezone.utc).strftime("%Y-%m-%d"), c) for t, c in zip(res["timestamp"], cl) if c is not None]
+
+def resolve(it, company):
+    """BSE code in the filing title -> Yahoo symbol. Else look the company name up on Yahoo (name must match)."""
+    m = re.search(r"\b\d{6}\b", it["title"])
+    if m and it["src"] == "BSE Announcements": return m.group(0) + ".BO", "code"
+    try:
+        qs = yget("https://query1.finance.yahoo.com/v1/finance/search?q=" + urllib.parse.quote(company) + "&quotesCount=6&newsCount=0")["quotes"]
+    except Exception: return None, "none"
+    w = re.sub(r"[^a-z0-9 ]", "", company.lower()).split()
+    for x in qs:
+        s, nm = x.get("symbol", ""), (x.get("shortname") or x.get("longname") or "").lower()
+        if s.endswith((".NS", ".BO")) and w and w[0] in nm: return s, "name"
+    return None, "none"
+
+def track_run():
+    try: recs = json.load(open(TRACK))
+    except Exception: recs = []
+    st = {"yahoo": "ok"}
+    day = (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+    try:
+        for a in ALERTS:
+            sym, via = resolve(a["it"], a["co"])
+            recs.append({"d": day, "sym": sym, "via": via, "dir": a["dir"], "imp": a["imp"],
+                         "src": "BSE" if a["it"]["src"] == "BSE Announcements" else "News"})
+        bench, cache = dict(closes("^NSEI")), {}
+        for r in [r for r in recs if r["sym"] and r.get("x5") is None][:40]:
+            if r["sym"] not in cache: cache[r["sym"]] = closes(r["sym"]); time.sleep(0.5)
+            cl = cache[r["sym"]]
+            idx = [n for n, (d, _) in enumerate(cl) if d <= r["d"]]
+            if not idx: continue
+            i = idx[-1]; p0 = cl[i][1]
+            for k in (1, 5):
+                if r.get(f"x{k}") is None and len(cl) > i + k:
+                    b0, bk = bench.get(cl[i][0]), bench.get(cl[i + k][0])
+                    if b0 and bk: r[f"x{k}"] = round((cl[i + k][1] / p0 - 1) - (bk / b0 - 1), 4)
+    except Exception as e:
+        st["yahoo"] = str(e)[:60]
+    ALERTS.clear()
+    recs = recs[-500:]
+    json.dump(recs, open(TRACK, "w"))
+    st.update({"n": len(recs), "unresolved": sum(1 for r in recs if not r["sym"])})
+    for k in (1, 5):
+        xs = [(r["dir"], r[f"x{k}"]) for r in recs if r.get(f"x{k}") is not None and r["dir"] in ("up", "down")]
+        ok = [(x > 0) if d == "up" else (x < 0) for d, x in xs]
+        st[f"h{k}"] = {"n": len(xs), "hit": round(100 * sum(ok) / len(ok)) if ok else None,
+                       "avg": round(100 * sum(x if d == "up" else -x for d, x in xs) / len(xs), 2) if xs else None}
+    STAT["track"] = st
 
 def main():
     first = not os.path.exists(SEEN)
@@ -227,6 +287,8 @@ def main():
             items, info = fetch_items(); n = scan(items, seen, silent=first); first = False
             keep = [k for k in seen if k.startswith(("boot2:", "al:"))] + [k for k in seen if not k.startswith(("boot2:", "al:"))][-3000:]
             json.dump(keep, open(SEEN, "w"))
+            try: track_run()
+            except Exception as e: STAT["track"] = {"yahoo": "tracker error: " + str(e)[:50]}
             llm = STAT.get("llm", {})
             if llm.get("ok") is False and prev_llm.get("ok") is not False:
                 send("⚠️ Impact scan: no LLM is answering, new items wait for the next scan. " + str(llm.get("err", ""))[:150])
