@@ -1,1 +1,1 @@
-[]
+[{"d": "2026-12-01", "sym": null, "via": "none", "dir": "up", "imp": 4, "src": "BSE"}, {"d": "2026-12-01", "sym": "TMTIND-B1.BO", "via": "name", "dir": "down", "imp": 4, "src": "BSE"}, {"d": "2026-12-01", "sym": "DABUR.NS", "via": "name", "dir": "up", "imp": 5, "src": "BSE"}, {"d": "2026-12-01", "sym": "LT.NS", "via": "name", "dir": "up", "imp": 5, "src": "BSE"}, {"d": "2026-12-01", "sym": null, "via": "none", "dir": "up", "imp": 4, "src": "BSE"}]
