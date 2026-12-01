@@ -162,7 +162,7 @@ def write_status(state, activity, alerts, source):
     now = datetime.now().astimezone().isoformat(timespec="seconds")
     json.dump({"updated": now, "state": state, "activity": activity, "polls": old.get("polls", 0) + 1,
                "alerts": old.get("alerts", 0) + alerts, "llm": llm, "tg_fail": STAT.get("tg_fail", 0),
-               "left": STAT.get("left", 0), "codepct": STAT.get("codepct"), "track": STAT.get("track") or old.get("track"), "source": source, "events": ev[-10:]}, open(STATUS, "w"))
+               "left": STAT.get("left", 0), "codepct": STAT.get("codepct"), "cats": STAT.get("cats"), "bse_total": STAT.get("bse_total"), "track": STAT.get("track") or old.get("track"), "source": source, "events": ev[-10:]}, open(STATUS, "w"))
 
 def hid(it): return hashlib.md5(str(it["id"]).encode()).hexdigest()[:10]
 
@@ -171,17 +171,21 @@ def scan(items, seen, silent=False):
     fresh = {s for s in {it["src"] for it in items} if f"boot2:{s}" not in seen}
     new, main = [], SOURCES[0][0]
     unseen_main = total_main = code_main = 0
+    cats = {}
     for it in items:
         h = hid(it)
         if it["src"] == main:
             total_main += 1; code_main += bool(re.search(r"\b\d{6}\b", it["title"]))
         if h in seen: continue
-        if it["src"] == main: unseen_main += 1
+        if it["src"] == main:
+            unseen_main += 1
+            c = re.sub(r"[0-9]+", "#", it["title"].split(" - ")[-1].lower()).strip()[:60]; cats[c] = cats.get(c, 0) + 1
         text = (it["title"] + " " + it["desc"]).lower()
         if silent or it["src"] in fresh or any(w in text for w in ROUTINE):
             seen[h] = 1; continue                       # first sight of a source, or routine filing: never alerts
         new.append((h, it))
-    STAT["new"] = len(new); STAT["codepct"] = round(100 * code_main / total_main) if total_main else None
+    STAT["cats"] = sorted(cats.items(), key=lambda x: -x[1])[:40]
+    STAT["new"] = len(new); STAT["codepct"] = round(100 * code_main / total_main) if total_main else None; STAT["bse_total"] = total_main
     STAT["gap"] = (not silent and main not in fresh and total_main >= 50 and unseen_main >= 0.9 * total_main)
     today, yday = datetime.now().strftime("%Y%m%d"), (datetime.now() - timedelta(days=1)).strftime("%Y%m%d")
     sent = extra = done = 0
@@ -229,16 +233,20 @@ def closes(sym, rng="6mo"):
     return [(datetime.fromtimestamp(t + off, timezone.utc).strftime("%Y-%m-%d"), c) for t, c in zip(res["timestamp"], cl) if c is not None]
 
 def resolve(it, company):
-    """BSE code in the filing title -> Yahoo symbol. Else look the company name up on Yahoo (name must match)."""
+    """BSE code in the filing title -> Yahoo symbol (checked against the company name). Else look the name up on Yahoo."""
+    w = re.sub(r"[^a-z0-9 ]", "", company.lower()).split(); key = w[0] if w else ""
     m = re.search(r"\b\d{6}\b", it["title"])
-    if m and it["src"] == "BSE Announcements": return m.group(0) + ".BO", "code"
+    if m and it["src"] == "BSE Announcements":
+        try:
+            meta = yget("https://query1.finance.yahoo.com/v8/finance/chart/" + m.group(0) + ".BO?range=5d&interval=1d")["chart"]["result"][0]["meta"]
+            if key and key in (meta.get("longName") or meta.get("shortName") or "").lower(): return m.group(0) + ".BO", "code"
+        except Exception: pass
     try:
         qs = yget("https://query1.finance.yahoo.com/v1/finance/search?q=" + urllib.parse.quote(company) + "&quotesCount=6&newsCount=0")["quotes"]
     except Exception: return None, "none"
-    w = re.sub(r"[^a-z0-9 ]", "", company.lower()).split()
     for x in qs:
         s, nm = x.get("symbol", ""), (x.get("shortname") or x.get("longname") or "").lower()
-        if s.endswith((".NS", ".BO")) and w and w[0] in nm: return s, "name"
+        if s.endswith((".NS", ".BO")) and key and key in nm: return s, "name"
     return None, "none"
 
 def track_run():
@@ -252,16 +260,21 @@ def track_run():
             recs.append({"d": day, "sym": sym, "via": via, "dir": a["dir"], "imp": a["imp"],
                          "src": "BSE" if a["it"]["src"] == "BSE Announcements" else "News"})
         bench, cache = dict(closes("^NSEI")), {}
-        for r in [r for r in recs if r["sym"] and r.get("x5") is None][:40]:
-            if r["sym"] not in cache: cache[r["sym"]] = closes(r["sym"]); time.sleep(0.5)
-            cl = cache[r["sym"]]
-            idx = [n for n, (d, _) in enumerate(cl) if d <= r["d"]]
-            if not idx: continue
-            i = idx[-1]; p0 = cl[i][1]
-            for k in (1, 5):
-                if r.get(f"x{k}") is None and len(cl) > i + k:
-                    b0, bk = bench.get(cl[i][0]), bench.get(cl[i + k][0])
-                    if b0 and bk: r[f"x{k}"] = round((cl[i + k][1] / p0 - 1) - (bk / b0 - 1), 4)
+        errs = 0
+        for r in [r for r in recs if r["sym"] and r.get("x5") is None and r.get("bad", 0) < 3][:40]:
+            try:
+                if r["sym"] not in cache: cache[r["sym"]] = closes(r["sym"]); time.sleep(0.5)
+                cl = cache[r["sym"]]
+                idx = [n for n, (d, _) in enumerate(cl) if d <= r["d"]]
+                if not idx: continue
+                i = idx[-1]; p0 = cl[i][1]
+                for k in (1, 5):
+                    if r.get(f"x{k}") is None and len(cl) > i + k:
+                        b0, bk = bench.get(cl[i][0]), bench.get(cl[i + k][0])
+                        if b0 and bk: r[f"x{k}"] = round((cl[i + k][1] / p0 - 1) - (bk / b0 - 1), 4)
+            except Exception as e:                    # one bad symbol must not stop the others
+                r["bad"] = r.get("bad", 0) + 1; errs += 1
+        if errs: st["yahoo"] = f"{errs} symbols failed"
     except Exception as e:
         st["yahoo"] = str(e)[:60]
     ALERTS.clear()
