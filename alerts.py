@@ -82,8 +82,7 @@ def _post(url, hdr, body):
     with urllib.request.urlopen(urllib.request.Request(url, json.dumps(body).encode(), hdr), timeout=60) as r:
         raw = r.read().decode("utf-8", "replace")
     try: return json.loads(raw)
-    except Exception:                                   # some servers return the answer as plain text
-        if raw.strip() and raw.lstrip()[0] not in "<{[": return raw.strip()
+    except Exception:                                   # a plain "OK" is not an answer: treat as a failure
         raise RuntimeError("bad reply: " + raw[:70].replace("\n", " "))
 
 def llm_ask(prompt, max_tokens=1200):
@@ -106,8 +105,7 @@ def llm_ask(prompt, max_tokens=1200):
                            "reasoning_effort": "low", "messages": msgs})
             elif who == "GitHub Models":
                 d = _post("https://models.github.ai/inference/chat/completions",
-                          {"Authorization": "Bearer " + os.getenv("GITHUB_TOKEN", ""), "Content-Type": "application/json",
-                           "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
+                          {"Authorization": "Bearer " + os.getenv("GITHUB_TOKEN", ""), "Content-Type": "application/json"},
                           {"model": os.getenv("LLM_MODEL", "openai/gpt-4o-mini"), "max_tokens": max_tokens, "messages": msgs})
             else:
                 d = _post("https://api.anthropic.com/v1/messages",
