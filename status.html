@@ -26,7 +26,7 @@ h1{font:600 26px Georgia,serif;margin:0 10px 0 0;display:inline}
 .wide #hub{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
 .narrow #hub{align-self:center;margin:4px 0 8px}
 .node{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:12px;padding:10px 12px;z-index:1;--c:var(--mut)}
-.wide .node{position:absolute;width:200px}
+.wide .node{position:absolute;width:230px}
 .ok{--c:var(--ok)}.warn{--c:var(--warn)}.bad{--c:var(--bad)}
 .node.add{border-style:dashed;background:transparent}
 .node b{font-size:14px}.r{color:var(--mut);font-size:12px}.a{margin-top:6px;font-size:13px}.m{color:var(--mut);font:11px ui-monospace,Menlo,monospace;margin-top:4px}
@@ -39,7 +39,7 @@ li time{color:var(--mut);font:12px ui-monospace,Menlo,monospace;flex:none}
 </style></head><body><main>
 <header><div><h1>Live radar viewer</h1><span class="pill" id="upd">loading…</span> <span class="pill demo" id="demo" hidden>DEMO DATA</span></div><div id="sum"></div></header>
 <div id="stage"></div>
-<section><h2>Recent events</h2><ul id="ev"></ul>
+<section><h2>Latest alerts (details on Telegram)</h2><ul id="ev"></ul>
 <div class="lg"><span class="dot" style="--c:var(--ok)"></span>live <span class="dot" style="--c:var(--warn)"></span>delayed <span class="dot" style="--c:var(--bad)"></span>error <span class="dot"></span>idle or off</div></section>
 </main><script>
 const $=s=>document.querySelector(s);let S=null,demo=false;
@@ -49,13 +49,14 @@ function demoData(){const n=Date.now(),t=m=>new Date(n-m*6e4).toISOString();
  events:[{t:t(2),text:"🔴 Sample Pharma Ltd: auditor resign"},{t:t(14),text:"🟢 Demo Engineering Ltd: receipt of order"},{t:t(55),text:"🟡 Test Foods Ltd: dividend"}]}}
 async function load(){try{const r=await fetch("status.json?"+Date.now(),{cache:"no-store"});if(!r.ok)throw 0;S=await r.json();demo=false}catch(e){S=demoData();demo=true}draw()}
 function agents(){const age=(Date.now()-new Date(S.updated))/1000,late=age>14400,
- so=(S.source&&typeof S.source==="object")?S.source:{},
- src=Object.entries(so).map(([k,v])=>({n:k,r:k.includes("Google")?"Financial news and analyst calls":k==="Newspapers"?"Financial news":k==="BSE Announcements"?"Company filings":"Regulator and macro",st:v.ok?(late?"warn":"ok"):"bad",a:v.ok?v.n+" items checked"+(v.note?" · "+v.note:""):(v.err||"Failed"),m:late?"No update for "+(age/3600).toFixed(1)+" h":""})),
- L=(S.llm&&typeof S.llm==="object")?S.llm:{on:!!S.llm,ok:!!S.llm};
- return [...src,
- {n:"Impact Judge",r:"LLM keeps only price-moving items",st:!L.on?"off":L.ok===false?"bad":"ok",a:!L.on?"Off · not connected":L.ok===false?(L.err||"Failed"):"Judges new items"+(L.via?" · "+L.via:""),m:S.alerts+" alerts"+(S.left?" · "+S.left+" waiting":"")},
- {n:"Price Check",r:"Do alerts beat Nifty?",st:!S.track?"off":(S.track.yahoo!=="ok"?"warn":"ok"),a:!S.track?"Starts with the first alert":S.track.yahoo!=="ok"?S.track.yahoo:(S.track.h5&&S.track.h5.n?"5-day: "+S.track.h5.hit+"% right, "+S.track.h5.avg+"% vs Nifty ("+S.track.h5.n+" alerts)":S.track.h1&&S.track.h1.n?"1-day: "+S.track.h1.hit+"% right, "+S.track.h1.avg+"% vs Nifty ("+S.track.h1.n+" alerts)":"Collecting "+(S.track.n||0)+" alerts"),m:S.track&&S.track.n<30?"Too few to trust (need 30+)":""},
- {n:"Telegram Sender",r:"Instant push",st:S.tg_fail?"warn":"ok",a:S.tg_fail?S.tg_fail+" send failures":"Sends each alert",m:""}]}
+ so=(S.source&&typeof S.source==="object")?S.source:{},ks=Object.keys(so),bad=ks.filter(k=>!so[k].ok),
+ L=(S.llm&&typeof S.llm==="object")?S.llm:{on:!!S.llm,ok:!!S.llm},T=S.track;
+ const stocks=S.bse_equity||(so["BSE Announcements"]||{}).n||0;
+ return [
+ {n:"Sources",r:"Stock filings, regulators, news",st:!ks.length||bad.length===ks.length?"bad":(bad.length||late?"warn":"ok"),a:(ks.length-bad.length)+" of "+ks.length+" working · "+stocks+" stock filings",m:late?"No update for "+(age/3600).toFixed(1)+" h":bad.length?"Issue: "+bad.join(", "):""},
+ {n:"Impact Judge",r:"Only high-probability items",st:!L.on?"off":L.ok===false?"bad":"ok",a:!L.on?"Off · not connected":L.ok===false?(L.err||"Failed"):"Working"+(L.via?" · "+L.via:""),m:S.alerts+" alerts so far"},
+ {n:"Price Check",r:"Do alerts beat Nifty?",st:!T?"off":(T.yahoo!=="ok"?"warn":"ok"),a:!T?"Starts with the first alert":T.yahoo!=="ok"?T.yahoo:(T.h5&&T.h5.n?"5-day: "+T.h5.hit+"% right ("+T.h5.n+" alerts)":T.h1&&T.h1.n?"1-day: "+T.h1.hit+"% right ("+T.h1.n+" alerts)":"Collecting data"),m:T&&T.n<30?"Too few to trust (need 30+)":""},
+ {n:"Telegram",r:"Alerts go here",st:S.tg_fail?"warn":"ok",a:S.tg_fail?S.tg_fail+" send failures":"Sending",m:""}]}
 const node=a=>`<div class="node ${a.st}"><div><span class="dot"></span><b>${esc(a.n)}</b></div><div class="r">${esc(a.r)}</div><div class="a">${esc(a.a)}</div><div class="m">${esc(a.m)}</div></div>`;
 function draw(){const A=agents(),st=$("#stage"),wide=innerWidth>=760,live=A.filter(a=>a.st==="ok").length;
  st.className=wide?"wide":"narrow";
@@ -65,7 +66,7 @@ function draw(){const A=agents(),st=$("#stage"),wide=innerWidth>=760,live=A.filt
    e.style.left=x-e.offsetWidth/2+"px";e.style.top=y-e.offsetHeight/2+"px";L+=`<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}"/>`});
   $("#ln").innerHTML=L}
  $("#demo").hidden=!demo;$("#sum").textContent=`${live} WORKING · ${S.alerts} ALERTS`;
- $("#ev").innerHTML=(S.events||[]).slice(-8).reverse().map(e=>`<li><time>${new Date(e.t).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</time><span>${esc(e.text)}</span></li>`).join("")||'<li><span>No alerts yet</span></li>'}
+ $("#ev").innerHTML=(S.events||[]).slice(-5).reverse().map(e=>`<li><time>${new Date(e.t).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</time><span>${esc(e.text)}</span></li>`).join("")||'<li><span>No alerts yet</span></li>'}
 function tick(){if(!S)return;const s=Math.max(0,Math.round((Date.now()-new Date(S.updated))/1000));
  $("#upd").textContent="updated "+(s<90?s+" s":s<5400?Math.round(s/60)+" min":(s/3600).toFixed(1)+" h")+" ago"}
 load();setInterval(load,15000);setInterval(tick,1000);addEventListener("resize",()=>S&&draw());

@@ -1,7 +1,7 @@
 name: alerts
 on:
   schedule:
-    - cron: "17 * * * *"            # hourly at minute 17 (GitHub delays runs at :00)
+    - cron: "17 */3 * * *"          # backup only; GitHub delays this. Main trigger: cron-job.org (see README)
   workflow_dispatch:
 permissions:
   contents: write
@@ -10,6 +10,7 @@ concurrency: alerts
 jobs:
   run:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

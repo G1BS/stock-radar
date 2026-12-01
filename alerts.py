@@ -119,14 +119,16 @@ def llm_ask(prompt, max_tokens=1200):
             errs.append(f"{who}: {str(e)[:40]}")
     raise RuntimeError("; ".join(errs) or "no LLM configured")
 
-PROMPT = ("You are a cautious Indian stock-market analyst. Below are numbered items from company filings, regulators, "
-          "RBI and news. Pick ONLY items likely to move the share price of a specific listed company (or a clearly named "
-          "sector) within days, for example: a large order or contract relative to company size, a big institutional stake "
-          "change or deal, a results surprise, M&A, regulatory action, auditor or fraud issues, a rating change, a major "
-          "RBI or SEBI decision hitting named sectors. Ignore routine compliance, opinion pieces, market wrap-ups, "
-          "price-move recaps, generic tips, and repeats of the same event. "
+PROMPT = ("You are a strict Indian stock-market analyst. Below are numbered items from company filings, regulators, "
+          "RBI and news. Pick ONLY items that give a HIGH-probability, clearly price-moving setup for ONE named listed "
+          "company's shares (or a clearly named sector) within days. Impact 5 means a clear, specific, NEW, company-level "
+          "event that is large for that company's size, for example: a very large order or contract, a big stake deal by a "
+          "known institution, a strong results surprise, M&A, regulatory action, auditor or fraud issues, a rating change, "
+          "or a major RBI or SEBI decision on named sectors. If unsure, score low: most items deserve 1 or 2. "
+          "Ignore routine compliance, opinions, predictions, rumours, market wrap-ups, price-move recaps, tips, repeats, "
+          "and anything about mutual funds, NAV, bonds, debentures, government securities or other non-share products. "
           'Return ONLY a JSON array, no other text: [{"i":<item number>,"company":"<name>","direction":"up|down|mixed",'
-          '"impact":<1-5>,"why":"<max 20 words, only from the text>"}]. Include only impact >= 4. '
+          '"impact":<1-5>,"why":"<max 20 words, only from the text>"}]. Include only impact 5. '
           "Never invent numbers or facts. If nothing qualifies return [].\n\n")
 
 def triage(chunk):
