@@ -1,7 +1,7 @@
 name: alerts
 on:
   schedule:
-    - cron: "0 */3 * * *"            # every 3 hours
+    - cron: "17 * * * *"            # hourly at minute 17 (GitHub delays runs at :00)
   workflow_dispatch:
 permissions:
   contents: write

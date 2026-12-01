@@ -49,13 +49,12 @@ function demoData(){const n=Date.now(),t=m=>new Date(n-m*6e4).toISOString();
  events:[{t:t(2),text:"🔴 Sample Pharma Ltd: auditor resign"},{t:t(14),text:"🟢 Demo Engineering Ltd: receipt of order"},{t:t(55),text:"🟡 Test Foods Ltd: dividend"}]}}
 async function load(){try{const r=await fetch("status.json?"+Date.now(),{cache:"no-store"});if(!r.ok)throw 0;S=await r.json();demo=false}catch(e){S=demoData();demo=true}draw()}
 function agents(){const age=(Date.now()-new Date(S.updated))/1000,late=age>14400,
- so=(S.source&&typeof S.source==="object")?S.source:{[S.source||"BSE"]:{ok:S.state!=="error",n:"?"}},
- src=Object.entries(so).map(([k,v])=>({n:k,r:k.includes("API")?"Source: BSE website API":"Source: RSS feed",st:v.ok?(late?"warn":"ok"):"bad",a:v.ok?v.n+" items checked"+(v.note?" · "+v.note:""):(v.err||"Failed"),m:late?"No update for "+(age/3600).toFixed(1)+" h":""})),
- up=src.some(a=>a.st==="ok"),L=(S.llm&&typeof S.llm==="object")?S.llm:{on:!!S.llm,ok:!!S.llm};
+ so=(S.source&&typeof S.source==="object")?S.source:{},
+ src=Object.entries(so).map(([k,v])=>({n:k,r:k.includes("Google")?"Financial news and analyst calls":k==="Newspapers"?"Financial news":k==="BSE Announcements"?"Company filings":"Regulator and macro",st:v.ok?(late?"warn":"ok"):"bad",a:v.ok?v.n+" items checked"+(v.note?" · "+v.note:""):(v.err||"Failed"),m:late?"No update for "+(age/3600).toFixed(1)+" h":""})),
+ L=(S.llm&&typeof S.llm==="object")?S.llm:{on:!!S.llm,ok:!!S.llm};
  return [...src,
- {n:"Keyword Matcher",r:"Tier 1 and tier 2 rules",st:up?"ok":"warn",a:"Matches items to keywords",m:S.alerts+" alerts"},
- {n:"LLM Reader",r:"One-line direction",st:!L.on?"off":L.ok?"ok":"bad",a:!L.on?"Off · not connected":L.ok?"Adds a 🤖 line · "+(L.via||"LLM")+(L.note?" · "+L.note:""):(L.err||"Failed"),m:""},
- {n:"Telegram Sender",r:"Instant push",st:"ok",a:"Sends on each match",m:S.alerts+" sent"}]}
+ {n:"Impact Judge",r:"LLM keeps only price-moving items",st:!L.on?"off":L.ok===false?"bad":"ok",a:!L.on?"Off · not connected":L.ok===false?(L.err||"Failed"):"Judges new items"+(L.via?" · "+L.via:""),m:S.alerts+" alerts"+(S.left?" · "+S.left+" waiting":"")},
+ {n:"Telegram Sender",r:"Instant push",st:S.tg_fail?"warn":"ok",a:S.tg_fail?S.tg_fail+" send failures":"Sends each alert",m:""}]}
 const node=a=>`<div class="node ${a.st}"><div><span class="dot"></span><b>${esc(a.n)}</b></div><div class="r">${esc(a.r)}</div><div class="a">${esc(a.a)}</div><div class="m">${esc(a.m)}</div></div>`;
 function draw(){const A=agents(),st=$("#stage"),wide=innerWidth>=760,live=A.filter(a=>a.st==="ok").length;
  st.className=wide?"wide":"narrow";
