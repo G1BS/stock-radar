@@ -162,32 +162,34 @@ def write_status(state, activity, alerts, source):
     now = datetime.now().astimezone().isoformat(timespec="seconds")
     json.dump({"updated": now, "state": state, "activity": activity, "polls": old.get("polls", 0) + 1,
                "alerts": old.get("alerts", 0) + alerts, "llm": llm, "tg_fail": STAT.get("tg_fail", 0),
-               "left": STAT.get("left", 0), "codepct": STAT.get("codepct"), "cats": STAT.get("cats"), "sample": STAT.get("sample"), "bse_total": STAT.get("bse_total"), "track": STAT.get("track") or old.get("track"), "source": source, "events": ev[-10:]}, open(STATUS, "w"))
+               "left": STAT.get("left", 0), "bse_equity": STAT.get("eq"), "track": STAT.get("track") or old.get("track"), "source": source, "events": ev[-10:]}, open(STATUS, "w"))
 
 def hid(it): return hashlib.md5(str(it["id"]).encode()).hexdigest()[:10]
+
+def is_equity(it):
+    """The BSE feed also carries mutual-fund NAV posts and debt notices (about half of it). Keep only stocks (scrip code 5xxxxx)."""
+    if it["src"] != SOURCES[0][0]: return True
+    m = re.search(r"\((\d{6})\)\s*$", it["title"])
+    t = (it["title"] + " " + it["desc"]).lower()
+    return bool(m and m.group(1)[0] == "5" and not re.search(r"\bnav\b", t)
+                and not re.search(r"\b(fund|etf|idcw|fmp|scheme)\b", it["title"].lower()))
 
 def scan(items, seen, silent=False):
     STAT["left"] = 0
     fresh = {s for s in {it["src"] for it in items} if f"boot2:{s}" not in seen}
     new, main = [], SOURCES[0][0]
-    unseen_main = total_main = code_main = 0
-    cats = {}
+    unseen_main = total_main = 0
     for it in items:
+        if not is_equity(it): continue                       # mutual fund or debt notice: skipped, costs nothing
         h = hid(it)
-        if it["src"] == main:
-            total_main += 1; code_main += bool(re.search(r"\b\d{6}\b", it["title"]))
+        if it["src"] == main: total_main += 1
         if h in seen: continue
-        if it["src"] == main:
-            unseen_main += 1
-            c = re.sub(r"[0-9]+", "#", it["title"].split(" - ")[-1].lower()).strip()[:60]; cats[c] = cats.get(c, 0) + 1
+        if it["src"] == main: unseen_main += 1
         text = (it["title"] + " " + it["desc"]).lower()
         if silent or it["src"] in fresh or any(w in text for w in ROUTINE):
             seen[h] = 1; continue                       # first sight of a source, or routine filing: never alerts
         new.append((h, it))
-    bse = [it for it in items if it["src"] == main]                 # TEMP diagnostic: a few examples to learn the format
-    STAT["sample"] = [[b["title"][:110], b["desc"][:90], b["link"][:70]] for b in bse[::max(1, len(bse) // 12)][:12]]
-    STAT["cats"] = sorted(cats.items(), key=lambda x: -x[1])[:40]
-    STAT["new"] = len(new); STAT["codepct"] = round(100 * code_main / total_main) if total_main else None; STAT["bse_total"] = total_main
+    STAT["new"] = len(new); STAT["eq"] = total_main
     STAT["gap"] = (not silent and main not in fresh and total_main >= 50 and unseen_main >= 0.9 * total_main)
     today, yday = datetime.now().strftime("%Y%m%d"), (datetime.now() - timedelta(days=1)).strftime("%Y%m%d")
     sent = extra = done = 0
@@ -237,11 +239,11 @@ def closes(sym, rng="6mo"):
 def resolve(it, company):
     """BSE code in the filing title -> Yahoo symbol (checked against the company name). Else look the name up on Yahoo."""
     w = re.sub(r"[^a-z0-9 ]", "", company.lower()).split(); key = w[0] if w else ""
-    m = re.search(r"\b\d{6}\b", it["title"])
+    m = re.search(r"\((\d{6})\)\s*$", it["title"])
     if m and it["src"] == "BSE Announcements":
         try:
-            meta = yget("https://query1.finance.yahoo.com/v8/finance/chart/" + m.group(0) + ".BO?range=5d&interval=1d")["chart"]["result"][0]["meta"]
-            if key and key in (meta.get("longName") or meta.get("shortName") or "").lower(): return m.group(0) + ".BO", "code"
+            meta = yget("https://query1.finance.yahoo.com/v8/finance/chart/" + m.group(1) + ".BO?range=5d&interval=1d")["chart"]["result"][0]["meta"]
+            if key and key in (meta.get("longName") or meta.get("shortName") or "").lower(): return m.group(1) + ".BO", "code"
         except Exception: pass
     try:
         qs = yget("https://query1.finance.yahoo.com/v1/finance/search?q=" + urllib.parse.quote(company) + "&quotesCount=6&newsCount=0")["quotes"]
