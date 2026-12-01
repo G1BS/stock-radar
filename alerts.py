@@ -162,7 +162,7 @@ def write_status(state, activity, alerts, source):
     now = datetime.now().astimezone().isoformat(timespec="seconds")
     json.dump({"updated": now, "state": state, "activity": activity, "polls": old.get("polls", 0) + 1,
                "alerts": old.get("alerts", 0) + alerts, "llm": llm, "tg_fail": STAT.get("tg_fail", 0),
-               "left": STAT.get("left", 0), "codepct": STAT.get("codepct"), "cats": STAT.get("cats"), "bse_total": STAT.get("bse_total"), "track": STAT.get("track") or old.get("track"), "source": source, "events": ev[-10:]}, open(STATUS, "w"))
+               "left": STAT.get("left", 0), "codepct": STAT.get("codepct"), "cats": STAT.get("cats"), "sample": STAT.get("sample"), "bse_total": STAT.get("bse_total"), "track": STAT.get("track") or old.get("track"), "source": source, "events": ev[-10:]}, open(STATUS, "w"))
 
 def hid(it): return hashlib.md5(str(it["id"]).encode()).hexdigest()[:10]
 
@@ -184,6 +184,8 @@ def scan(items, seen, silent=False):
         if silent or it["src"] in fresh or any(w in text for w in ROUTINE):
             seen[h] = 1; continue                       # first sight of a source, or routine filing: never alerts
         new.append((h, it))
+    bse = [it for it in items if it["src"] == main]                 # TEMP diagnostic: a few examples to learn the format
+    STAT["sample"] = [[b["title"][:110], b["desc"][:90], b["link"][:70]] for b in bse[::max(1, len(bse) // 12)][:12]]
     STAT["cats"] = sorted(cats.items(), key=lambda x: -x[1])[:40]
     STAT["new"] = len(new); STAT["codepct"] = round(100 * code_main / total_main) if total_main else None; STAT["bse_total"] = total_main
     STAT["gap"] = (not silent and main not in fresh and total_main >= 50 and unseen_main >= 0.9 * total_main)
